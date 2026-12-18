@@ -121,6 +121,7 @@ export default {
   "坚持到": "Survived to",
   "增加延迟": "More delay",
   "声音延迟": "Sound delay",
+  "音乐和音符对不上？戴蓝牙耳机时，到「设置 → 声音延迟」做一次同步测试": "Notes and music out of step? With Bluetooth headphones, run the sync test in Settings → Sound delay",
   "声音开关": "Sound on/off",
   "多练几次就好！": "A little practice and you'll get it!",
   "大众": "Community",

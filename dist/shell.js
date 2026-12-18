@@ -2,8 +2,8 @@
 // moves between screens (sideways or upright), starts the game (play.js) and feeds every screen real data
 // through window.VM (vm.js). Ported from the prototype's own runtime in design/vipermix-prototype.html.
 import SCREENS from './screens.js?v=3352ac0daf';
-import * as V from './vm.js?v=b12cf92fb5';
-import { createGame } from './play.js?v=3ed62141ce';
+import * as V from './vm.js?v=a1cf4f4353';
+import { createGame } from './play.js?v=ac11baa407';
 import * as SCREEN_LOGIC from './screens-logic.js?v=f79f292fae';
 import screenClasses from './screen-classes.js?v=110509afd7';
 
@@ -356,12 +356,23 @@ function finished(res, port) {
   VM.lastResult = res;
   (shareModule || (shareModule = import('./share.js?v=da85586066'))).then(m => m.prepare(res)).catch(() => {});
   if (res.ranked && res.loggedIn) sendPlay(res, song, inst, ticketP);
+  syncHint(res);
+}
+// Taps that stay well behind the notes usually mean the sound comes late (Bluetooth headphones add
+// 150-250 ms that a browser can't see). The game already follows the taps; point to the sync test
+// once per visit, so the notes can meet the music too.
+let syncHinted = false;
+function syncHint(res) {
+  if (syncHinted || Math.abs(res.tapShift || 0) < 0.1) return;
+  syncHinted = true;
+  later(() => say(T('音乐和音符对不上？戴蓝牙耳机时，到「设置 → 声音延迟」做一次同步测试'), 6000), 1200);
 }
 function failed(res, port) {
   const song = V.song(res.id);
   const ticketP = roundTicket; roundTicket = null;
   V.setSetting('tapShift', res.tapShift || 0);
   show(port ? 'PortraitResultsFailed.dc.html' : 'ResultsFailed.dc.html', { result: res }, { exact: true });
+  syncHint(res);
   if (V.ranked(song) && V.isLoggedIn() && ticketP) {
     ticketP.then(r => r && r.ticket && V.submit(Object.assign({}, res, { rank: '' }), song, r.ticket)).catch(() => {});
   }

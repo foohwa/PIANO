@@ -81,7 +81,25 @@ export function createGame(env) {
     var tn = actx.currentTime - t0;
     while (evIdx < events.length && events[evIdx].t < tn + 0.2) { var e = events[evIdx++]; if (e.t >= tn - 0.03) { try { e.f(t0 + e.t); } catch (err) {} } }
   }
-  function now(){ var lat = env.latency() / 1000; if (useAudio) return actx.currentTime - t0 - outLat - lat; return ((paused ? pausedAt : performance.now()) - perfStart - pauseOffset) / 1000 - lat; }
+  function now(){ var lat = env.latency() / 1000; if (useAudio) return audioTime() - t0 - outLat - lat; return ((paused ? pausedAt : performance.now()) - perfStart - pauseOffset) / 1000 - lat; }
+  // The sound clock, smoothed. iPhones (and many Androids) move AudioContext.currentTime only once per
+  // block of sound, every 10-40 ms, so notes drawn from it stutter and seem to drift off the beat
+  // (client feedback "感觉节奏不是很对"). Between those steps the time runs on with performance.now().
+  // Each step is the true time at that moment, so the clock leans on the largest gap between the two
+  // clocks seen lately, gives up 2 ms a second of it (the clocks drift apart a little), and follows
+  // the sound clock straight away when it stops or jumps (pause, a hiccup, the phone waking it).
+  var ck = { off: 0, pn: -1, last: -1e9 };
+  function audioTime(){
+    var ct = actx.currentTime;
+    if (actx.state !== 'running') { ck.pn = -1; return ct; }
+    var pn = performance.now() / 1000, o = ct - pn;
+    if (ck.pn < 0 || o > ck.off || o < ck.off - 0.08) { if (ck.pn < 0 || o < ck.off - 0.08) ck.last = -1e9; ck.off = o; }
+    else ck.off = Math.max(o, ck.off - (pn - ck.pn) * 0.002);
+    ck.pn = pn;
+    var tm = Math.min(pn + ck.off, ct + 0.05);
+    if (tm < ck.last) tm = ck.last;
+    ck.last = tm; return tm;
+  }
 
   /* ---- chart + music ---- */
   // Real songs (recordings, Beethoven, your own uploads) bring their audio and notes (c.real); the three
@@ -296,7 +314,7 @@ export function createGame(env) {
     var u = L.u, top = Math.max(10, 12 * u), bs = Math.round(Math.max(30, Math.min(44, 44 * u / 0.85)));
     [pauseBtn, soundBtn].forEach(function(b){ b.style.top = top + 'px'; b.style.width = b.style.height = bs + 'px'; b.style.borderRadius = bs / 2 + 'px'; });
     var edge = Math.max(10, L.port ? L.m : w - L.hr); pauseBtn.style.right = edge + 'px'; soundBtn.style.right = (edge + bs + 8) + 'px';
-    L.btnBottom = top + bs;
+    L.btnBottom = top + bs; L.btnSize = bs;
     if (overlay && overlay._frame) fitFrame(overlay._frame, DEFS[overlay._name]);
     if (paused || ended) render(now());
   }
@@ -624,6 +642,7 @@ export function createGame(env) {
     var s = pad7(st.score), lead = (s.match(/^0*/) || [''])[0].slice(0, 6), rest = s.slice(lead.length);
     c.font = '700 ' + Math.round(size) + 'px ' + F_MONO;
     if (align === 'right') { var wr = c.measureText(rest).width; txt(c, rest, x, y, c.font, '#f5f5f7', 'right'); txt(c, lead, x - wr, y, c.font, '#86868b', 'right'); return; }
+    if (align === 'center') x -= c.measureText(s).width / 2;
     var wl = c.measureText(lead).width; txt(c, lead, x, y, c.font, '#86868b'); txt(c, rest, x + wl, y, c.font, '#f5f5f7');
   }
   function energyBar(c, x, y, w, h){
@@ -714,17 +733,21 @@ export function createGame(env) {
       c.fillStyle = 'rgba(255,255,255,0.06)'; c.fillRect(0, h - 4 * u, w, 4 * u);
       var pg = c.createLinearGradient(0, 0, w, 0); pg.addColorStop(0, '#5e5ce6'); pg.addColorStop(1, combo >= 100 ? '#ff9f0a' : '#5e5ce6'); c.fillStyle = pg; c.fillRect(0, h - 4 * u, w * progress, 4 * u);
     } else {
-      var ty = 66 * u;
-      txt(c, T('得分'), m, ty, '500 ' + Math.round(11 * u) + 'px ' + F_UI, '#86868b');
-      drawScore(c, m, ty + 26 * u, 24 * u);
+      // Upright, the score sits in the middle at the top, where the eye already is (client feedback "分数要显示中间");
+      // it shrinks if a narrow screen would push it under the sound button.
+      var ty = 66 * u, scx = L.cx, room = Math.max(40 * u, (w - Math.max(10, m) - 2 * (L.btnSize || 44) - 16) - scx);
+      c.font = '700 ' + Math.round(28 * u) + 'px ' + F_MONO; var ssz = 28 * u * Math.min(1, room / (c.measureText('0000000').width / 2));
+      txt(c, T('得分'), scx, ty - 4 * u, '500 ' + Math.round(11 * u) + 'px ' + F_UI, '#86868b', 'center');
+      drawScore(c, scx, ty + 24 * u, ssz, 'center');
       if (cfg.target) {
-        // Upright, name and lead share one line: a long name gives way, the lead is always whole.
+        // Name and lead share one centred line: a long name gives way, the lead is always whole.
         var ld2 = chaseLead(), ah2 = ld2 >= 0, leadStr = (ah2 ? T('领先 +') : T('落后 −')) + fmtN(ld2);
         c.font = '700 ' + Math.round(11 * u) + 'px ' + F_UI;
         var leadW = c.measureText(leadStr).width, gapW = 8 * u, who = clipText(c, T('超越 ') + cfg.target.name, w - 2 * m - leadW - gapW), whoW = c.measureText(who).width;
-        txt(c, who, m, ty + 44 * u, c.font, '#ff9f0a'); txt(c, leadStr, m + whoW + gapW, ty + 44 * u, c.font, ah2 ? '#409cff' : '#ff8aa0');
+        var tx = scx - (whoW + gapW + leadW) / 2;
+        txt(c, who, tx, ty + 44 * u, c.font, '#ff9f0a'); txt(c, leadStr, tx + whoW + gapW, ty + 44 * u, c.font, ah2 ? '#409cff' : '#ff8aa0');
       }
-      else txt(c, T('最佳 ') + pad7(pb), m, ty + 44 * u, '500 ' + Math.round(11 * u) + 'px ' + F_MONO, '#a1a1a6');
+      else txt(c, T('最佳 ') + pad7(pb), scx, ty + 44 * u, '500 ' + Math.round(11 * u) + 'px ' + F_MONO, '#a1a1a6', 'center');
       var cy = Math.max(ty + 30 * u, (L.btnBottom || 0) + 4 + 28 * u);
       if (combo >= 2) {
         c.save(); c.translate(w - m, cy); c.scale(bump, bump);

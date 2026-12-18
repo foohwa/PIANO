@@ -7,7 +7,7 @@ import { SONG_LIMIT, SONG_FADE, limitChart, syncStep } from './engine.js?v=485a8
 import { makeAudioChart, beatMap } from './beat-analysis.js?v=95db1b40a0';
 import { Soundtrack } from './audio.js?v=10a134baf2';
 import * as R from './ranking.js?v=a6cad82681';
-import EN from './en.js?v=f9b9833d54';
+import EN from './en.js?v=4491cb60ff';
 import { loadMemberSongs, loadChart } from './member-songs.js?v=44df8e9811';
 
 const store = {
