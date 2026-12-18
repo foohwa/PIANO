@@ -1,10 +1,10 @@
 // VIPERMIX: the design prototype's screens (screens.js) as the game's pages. This file mounts a screen,
 // moves between screens (sideways or upright), starts the game (play.js) and feeds every screen real data
 // through window.VM (vm.js). Ported from the prototype's own runtime in design/vipermix-prototype.html.
-import SCREENS from './screens.js?v=11049865ef';
-import * as V from './vm.js?v=0fb2bdd2ef';
-import { createGame } from './play.js?v=d0f8528894';
-import * as SCREEN_LOGIC from './screens-logic.js?v=dade1350cb';
+import SCREENS from './screens.js?v=3352ac0daf';
+import * as V from './vm.js?v=b12cf92fb5';
+import { createGame } from './play.js?v=3ed62141ce';
+import * as SCREEN_LOGIC from './screens-logic.js?v=f79f292fae';
 import screenClasses from './screen-classes.js?v=110509afd7';
 
 const T = V.T;
@@ -167,36 +167,68 @@ const isPortraitScreen = f => { const d = DEFS[f]; return !!(d && d.h > d.w); };
 const wantPortrait = () => V.settings.orient === 'portrait' || (V.settings.orient === 'auto' && window.innerHeight > window.innerWidth * 1.1);
 const isTouch = () => !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
 const WIDE_SCREENS = new Set(['SongSelect.dc.html', 'Preparing.dc.html', 'Leaderboard.dc.html']);
+const WIDE_SCREENS_LIST = new Set(['SongSelect.dc.html', 'Leaderboard.dc.html']);
+const SHORT_OK = new Set(['PortraitSongSelect.dc.html', 'PortraitLeaderboard.dc.html']);
+// How much of the page's top the phone's clock covers (only when the site was added to the home screen).
+let topProbe = null;
+function safeTop() {
+  if (!topProbe) { topProbe = document.createElement('div'); topProbe.style.cssText = 'position:fixed;left:0;top:0;width:0;height:env(safe-area-inset-top,0px);visibility:hidden;pointer-events:none'; document.body.appendChild(topProbe); }
+  return topProbe.offsetHeight || 0;
+}
 if (!isTouch()) document.body.classList.add('desk');
 function fitFrame(frame, d, name) {
   const touch = isTouch(), desk = !touch;
   document.body.classList.toggle('desk', desk);
   const vw = window.innerWidth, vh = window.innerHeight, reserve = desk && vh > 640 ? 64 : 0;
+  const wideRoom = vw >= 960 && vh >= 560, sideways = d.w === 852;
+  frame.classList.remove('mid', 'cut', 'fill', 'desk-wide');
+  // Lists and the song preparing have a layout for big screens: a window on a computer, the whole screen on a tablet.
+  if (name && WIDE_SCREENS.has(name) && wideRoom) {
+    // Drawn for a mouse: on a tablet it's enlarged for fingers, as far as the layout still has its 960×560.
+    const s = touch ? Math.max(1, Math.min(vw / 960, vh / 560, 1.3)) : 1;
+    const w = touch ? vw / s : Math.min(1320, vw - 48), h = touch ? vh / s : Math.min(780, vh - reserve - 24);
+    frame.style.width = w + 'px'; frame.style.height = h + 'px';
+    frame.style.transform = 'translate(-50%,' + (reserve ? 'calc(-50% - ' + Math.round(reserve / 2) + 'px)' : '-50%') + ')' + (s > 1 ? ' scale(' + s + ')' : '');
+    frame.style.borderRadius = touch ? '0px' : '20px';
+    frame.style.setProperty('--fw', w + 'px'); frame.style.setProperty('--fh', h + 'px');
+    frame.classList.add('desk-wide'); frame.classList.toggle('windowed', desk);
+    document.body.classList.toggle('roomy', reserve > 0);
+    return;
+  }
   // Phones fill the whole screen, whatever its shape: the design (drawn at one size, e.g. 393×852)
   // is scaled until all of it fits, then its frame grows to the screen's own shape. Every button
   // stays on screen; the background, and whatever the design pins to both sides, reach the edges.
   if (!desk) {
-    const s = Math.min(vw / d.w, vh / d.h);
-    frame.style.width = vw / s + 'px'; frame.style.height = vh / s + 'px';
+    // Upright, the design keeps 59px free for the phone's clock. In a browser the clock is outside the page,
+    // so that strip is cut (--cut). The two list screens only get shorter lists on a short screen, so they
+    // need less height than the rest before everything has to shrink.
+    const cut = sideways ? 0 : Math.max(0, 47 - safeTop()), need = SHORT_OK.has(name) ? 720 : d.h - cut;
+    const s = Math.min(vw / d.w, vh / need), fw = vw / s, fh = vh / s;
+    // Height left over: sideways the content sits in the middle (--dy), upright it moves down a little (--ex).
+    const dy = sideways && !WIDE_SCREENS_LIST.has(name) ? Math.max(0, (fh - d.h) / 2) : 0, ex = SHORT_OK.has(name) ? 0 : Math.max(0, Math.min(cut, (fh - need) / 2));
+    frame.style.width = fw + 'px'; frame.style.height = fh + 'px';
     frame.style.transform = 'translate(-50%,-50%) scale(' + s + ')';
     frame.style.borderRadius = '0px';
-    frame.style.setProperty('--fw', vw / s + 'px'); frame.style.setProperty('--fh', vh / s + 'px');
-    frame.classList.add('fill'); frame.classList.remove('windowed', 'desk-wide');
+    const up = cut && !sideways;
+    frame.style.setProperty('--fw', fw + 'px'); frame.style.setProperty('--fh', (up ? fh + cut - ex : fh) + 'px');
+    frame.style.setProperty('--dx', '0px'); frame.style.setProperty('--dy', dy + 'px');
+    frame.style.setProperty('--cut', cut + 'px'); frame.style.setProperty('--ex', ex + 'px');
+    frame.classList.add('fill'); frame.classList.remove('windowed'); frame.classList.toggle('mid', dy > 0); frame.classList.toggle('cut', !!up);
     document.body.classList.remove('roomy');
     return;
   }
-  frame.classList.remove('fill');
-  if (name && WIDE_SCREENS.has(name) && vw >= 960 && vh >= 560) {
-    const w = Math.min(1320, vw - 48), h = Math.min(780, vh - reserve - 24);
-    frame.style.width = w + 'px'; frame.style.height = h + 'px';
-    frame.style.transform = 'translate(-50%,' + (reserve ? 'calc(-50% - ' + Math.round(reserve / 2) + 'px)' : '-50%') + ')';
-    frame.style.borderRadius = '20px';
-    frame.style.setProperty('--fw', w + 'px'); frame.style.setProperty('--fh', h + 'px');
-    frame.classList.add('desk-wide', 'windowed');
+  // Every other menu screen on a computer uses the lists' window too (so it doesn't jump in size), content in the middle.
+  if (name && sideways && wideRoom) {
+    const w = Math.min(1320, vw - 48), h = Math.min(780, vh - reserve - 24), s = Math.min(w / d.w, h / d.h, 1.35), fw = w / s, fh = h / s;
+    frame.style.width = fw + 'px'; frame.style.height = fh + 'px';
+    frame.style.transform = 'translate(-50%,' + (reserve ? 'calc(-50% - ' + Math.round(reserve / 2) + 'px)' : '-50%') + ') scale(' + s + ')';
+    frame.style.borderRadius = 20 / s + 'px';
+    frame.style.setProperty('--fw', fw + 'px'); frame.style.setProperty('--fh', fh + 'px');
+    frame.style.setProperty('--dx', (fw - d.w) / 2 + 'px'); frame.style.setProperty('--dy', (fh - d.h) / 2 + 'px');
+    frame.classList.add('fill', 'mid', 'windowed');
     document.body.classList.toggle('roomy', reserve > 0);
     return;
   }
-  frame.classList.remove('desk-wide');
   let s = Math.min(vw / d.w, (vh - reserve) / d.h);
   if (desk) s = Math.min(s, d.w >= 1400 ? 1 : 1.15);
   const windowed = d.w * s < vw - 2 || d.h * s < vh - 2;
@@ -251,6 +283,7 @@ function show(name, props, opts) {
 function redrawAll() {
   if (curLayer && curLayer._inst && curLayer._inst._render) curLayer._inst._render();
   document.querySelectorAll('.overlay').forEach(o => o._inst && o._inst._render && o._inst._render());
+  Game.relabel();
   document.documentElement.lang = V.getLang() === 'en' ? 'en' : 'zh-CN';
   keysHint();
 }

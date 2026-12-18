@@ -55,6 +55,24 @@ body.playing:not(.paused) #toast{display:none}
 /* Phones: the frame takes the screen's shape (shell.js fitFrame). The design's full-size boxes (the
    screen itself, its backdrops) follow the frame instead of keeping the drawn 393×852 / 852×393. */
 .frame.fill>div:first-child,.frame.fill [style*="width: 393px"][style*="height: 852px"],.frame.fill [style*="width: 852px"][style*="height: 393px"]{width:var(--fw)!important;height:var(--fh)!important}
+/* Upright, the design's full-size drawings stay in the middle when the screen is wider than they are. */
+.frame.fill svg[width="393"][height="852"]{left:calc(50% - 196.5px)!important}
+/* In a browser the strip for the phone's clock is cut; spare height goes between the top bar and the content. */
+.frame.cut>div:first-child{top:calc(var(--ex) - var(--cut))}
+.frame.cut{background:#150927}
+.frame.cut [style*="top: 59px; height: 44px"]{translate:0 calc(-1 * var(--ex))}
+/* Sideways on a taller screen (tablet, computer window): the 852×393 content sits in the middle, the top bar
+   stays at the top, and the backdrops still cover everything. */
+.frame.mid{background:#120a24}
+.frame.fill.mid>div:first-child[style]{height:393px!important;width:calc(var(--fw) - 2 * var(--dx))!important;top:var(--dy);left:var(--dx);overflow:visible!important}
+.frame.mid [style*="position: absolute; left: 0; top: 0; width: 852px; height: 393px"]{left:calc(-1 * var(--dx))!important;top:calc(-1 * var(--dy))!important}
+.frame.mid [style*="left: 0; top: 0; width: 852px"] svg[width="852"][height="393"]{left:var(--dx)!important;top:var(--dy)!important}
+.frame.mid [style*="left: 44px; right: 44px; top: 12px"]{left:calc(44px - var(--dx))!important;right:calc(44px - var(--dx))!important;top:calc(12px - var(--dy))!important}
+.overlay .frame.mid,.overlay .frame.cut{background:none}
+/* One line, with … when it's too long: a song title beside an icon, a rival's name in the result pill. */
+.vm-line1,.vm-tname{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+svg:has(+ .vm-line1){flex:none}
+span:has(> .vm-tname){min-width:0;max-width:100%;box-sizing:border-box;white-space:nowrap}
 /* While playing, the page behind the browser's bars has the colour of the game's bottom edge: no seam there. */
 html:has(body.playing),body.playing{background:#100a21}
 

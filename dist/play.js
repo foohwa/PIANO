@@ -20,6 +20,10 @@ export function createGame(env) {
     // CHALLENGE · PIANO (Beethoven, the whole score): the tightest timing.
     challenge: { label: T('挑战'), A: 1.25, win: [0.045, 0.075, 0.1], lose: 5, gain: 1.2 }
   };
+  // The level and judgement words in the language of now: it can be switched after the page opened.
+  var LABELS = { chill: '轻松', normal: '普通', expert: '高手', challenge: '挑战' }, JUDGE = ['完美', '出色', '不错', '错过'];
+  function relabel(){ for (var k in LABELS) DIFF[k].label = T(LABELS[k]); JUDGE.forEach(function(zh, i){ JT[i][0] = T(zh); }); }
+  G.relabel = function(){ relabel(); if (G.active && (paused || ended)) render(now()); };
   // the system face everywhere (SF Pro on Apple devices); canvas text has no tabular figures, so numbers
   // that tick (score, timer) use the rounded system face's digits, which are close to fixed width already
   var F_UI = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif';
@@ -291,7 +295,7 @@ export function createGame(env) {
     // the two buttons shrink with a small game frame (an upright game in a short window), so they never cover the combo
     var u = L.u, top = Math.max(10, 12 * u), bs = Math.round(Math.max(30, Math.min(44, 44 * u / 0.85)));
     [pauseBtn, soundBtn].forEach(function(b){ b.style.top = top + 'px'; b.style.width = b.style.height = bs + 'px'; b.style.borderRadius = bs / 2 + 'px'; });
-    pauseBtn.style.right = Math.max(10, L.m) + 'px'; soundBtn.style.right = (Math.max(10, L.m) + bs + 8) + 'px';
+    var edge = Math.max(10, L.port ? L.m : w - L.hr); pauseBtn.style.right = edge + 'px'; soundBtn.style.right = (edge + bs + 8) + 'px';
     L.btnBottom = top + bs;
     if (overlay && overlay._frame) fitFrame(overlay._frame, DEFS[overlay._name]);
     if (paused || ended) render(now());
@@ -659,15 +663,15 @@ export function createGame(env) {
     if (!L.port) {
       var top = 12 * u + 22 * u;
       c.font = '800 ' + Math.round(14 * u) + 'px ' + F_DISP; var vw = c.measureText('VIPER').width;
-      txt(c, 'VIPER', m, top + 5 * u, c.font, '#f5f5f7'); txt(c, 'MIX', m + vw, top + 5 * u, c.font, '#7d7aff');
       m = L.hl;
+      txt(c, 'VIPER', m, top + 5 * u, c.font, '#f5f5f7'); txt(c, 'MIX', m + vw, top + 5 * u, c.font, '#7d7aff');
       var y0 = 84 * u;
       txt(c, T('得分'), m, y0, '500 ' + Math.round(11 * u) + 'px ' + F_UI, '#86868b');
       drawScore(c, m, y0 + 28 * u, 26 * u);
       var bw = Math.min(160 * u, L.cx - L.nearW / 2 - m - 24 * u);
       if (cfg.target) {
         var ld = chaseLead(), ahead = ld >= 0;
-        txt(c, T('超越 ') + cfg.target.name, m, y0 + 52 * u, '700 ' + Math.round(11 * u) + 'px ' + F_UI, '#ff9f0a');
+        c.font = '700 ' + Math.round(11 * u) + 'px ' + F_UI; txt(c, clipText(c, T('超越 ') + cfg.target.name, Math.max(bw, 60 * u)), m, y0 + 52 * u, c.font, '#ff9f0a');
         txt(c, pad7(cfg.target.score), m, y0 + 70 * u, '500 ' + Math.round(14 * u) + 'px ' + F_MONO, '#a1a1a6');
         txt(c, (ahead ? T('领先 +') : T('落后 −')) + fmtN(ld), m + bw, y0 + 70 * u, '700 ' + Math.round(11 * u) + 'px ' + F_UI, ahead ? '#409cff' : '#ff8aa0', 'right');
         rr(c, m, y0 + 76 * u, bw, 3 * u, 1.5 * u); c.fillStyle = 'rgba(255,255,255,0.08)'; c.fill();
@@ -713,7 +717,13 @@ export function createGame(env) {
       var ty = 66 * u;
       txt(c, T('得分'), m, ty, '500 ' + Math.round(11 * u) + 'px ' + F_UI, '#86868b');
       drawScore(c, m, ty + 26 * u, 24 * u);
-      if (cfg.target) { var ld2 = chaseLead(), ah2 = ld2 >= 0; txt(c, T('超越 ') + cfg.target.name, m, ty + 44 * u, '700 ' + Math.round(11 * u) + 'px ' + F_UI, '#ff9f0a'); c.font = '700 ' + Math.round(11 * u) + 'px ' + F_UI; var tw = c.measureText(T('超越 ') + cfg.target.name + '  ').width; txt(c, (ah2 ? T('领先 +') : T('落后 −')) + fmtN(ld2), m + tw, ty + 44 * u, c.font, ah2 ? '#409cff' : '#ff8aa0'); }
+      if (cfg.target) {
+        // Upright, name and lead share one line: a long name gives way, the lead is always whole.
+        var ld2 = chaseLead(), ah2 = ld2 >= 0, leadStr = (ah2 ? T('领先 +') : T('落后 −')) + fmtN(ld2);
+        c.font = '700 ' + Math.round(11 * u) + 'px ' + F_UI;
+        var leadW = c.measureText(leadStr).width, gapW = 8 * u, who = clipText(c, T('超越 ') + cfg.target.name, w - 2 * m - leadW - gapW), whoW = c.measureText(who).width;
+        txt(c, who, m, ty + 44 * u, c.font, '#ff9f0a'); txt(c, leadStr, m + whoW + gapW, ty + 44 * u, c.font, ah2 ? '#409cff' : '#ff8aa0');
+      }
       else txt(c, T('最佳 ') + pad7(pb), m, ty + 44 * u, '500 ' + Math.round(11 * u) + 'px ' + F_MONO, '#a1a1a6');
       var cy = Math.max(ty + 30 * u, (L.btnBottom || 0) + 4 + 28 * u);
       if (combo >= 2) {
@@ -792,7 +802,7 @@ export function createGame(env) {
 
   /* ---- lifecycle ---- */
   G.start = function(c, o){
-    teardown();
+    teardown(); relabel();
     cfg = c; D = DIFF[c.diff] || DIFF.normal; portraitMode = !!(o && o.portrait); keymap = env.keys(); soundOn = env.sound();
     build(c);
     // Scores are scaled to the song: every note perfect is always maxScore(bpm, level), however many notes the chart has.

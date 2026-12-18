@@ -62,7 +62,7 @@ const PORT_CARD = `<button onClick="{{ song.open }}" class="vm-song-card" style=
             <span class="vm-song-title" style="font-size: 15px; font-weight: 700; line-height: 1.3; color: #faf8ff">{{ song.title }}</span>
             <span style="display: flex; align-items: center; gap: 6px; min-width: 0">
               <sc-for list="{{ song.tags }}" as="tg" hint-placeholder-count="1">
-                <span style="flex: none; font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 6px; background: {{ tg.bg }}; color: {{ tg.color }}; white-space: nowrap">{{ tg.text }}</span>
+                <span style="flex: none; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 6px; background: {{ tg.bg }}; color: {{ tg.color }}; white-space: nowrap">{{ tg.text }}</span>
               </sc-for>
               <span style="min-width: 0; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11px; color: #aaa0c1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ song.meta }}</span>
             </span>
@@ -76,7 +76,7 @@ const SET_NAME_LINK = `<a href="{{ r.settingsUrl }}" target="_blank" rel="noopen
 const ME_SET_NAME_LINK = `<a href="{{ me.settingsUrl }}" target="_blank" rel="noopener" class="vm-setname">设置用户名</a>`;
 const PL_SET_NAME_LINK = `<a href="{{ pl.settingsUrl }}" target="_blank" rel="noopener" class="vm-setname">设置用户名</a>`;
 
-export default {
+const PATCHES = {
   Leaderboard: [
     ['<div style="position: relative; width: 852px; height: 393px; overflow: hidden; background: #120a24; font-family: \'PingFang SC\',\'Noto Sans SC\',\'Microsoft YaHei\',system-ui,sans-serif; color: #faf8ff">',
       '<div class="vm-screen vm-lb" style="position: relative; width: 852px; height: 393px; overflow: hidden; background: #120a24; font-family: \'PingFang SC\',\'Noto Sans SC\',\'Microsoft YaHei\',system-ui,sans-serif; color: #faf8ff">'],
@@ -499,3 +499,56 @@ export default {
     ['>更换歌曲</a>\n    </div>', `>更换歌曲</a>\n      <a href="ShareCard.dc.html" aria-label="分享成绩图" style="flex: none; display: flex; align-items: center; justify-content: center; width: 50px; height: 50px; border-radius: 25px; border: 1px solid rgba(200,152,255,0.28); background: rgba(28,18,52,0.7); color: #faf8ff; text-decoration: none; box-sizing: border-box"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"></path></svg></a>\n    </div>`],
   ],
 };
+
+// ---------------------------------------------------------------- layout fixes after the visual check (2026-12-18)
+// Added after each screen's own patches, so they match the markup those leave behind.
+const NONE = (pad) => `</sc-for>
+    <sc-if value="{{ showNone }}" hint-placeholder-val="{{ false }}"><li class="vm-none" style="margin: auto; padding: ${pad}; text-align: center; font-size: 14px; line-height: 1.6; color: #aaa0c1">{{ noneText }}</li></sc-if>
+  </ol>`;
+const TARGET = [
+  [' 超越 {{ targetName }}</span>', ' <span class="vm-tname">超越 {{ targetName }}</span></span>'],
+  ['>超越了 {{ targetName }} <span', '><span class="vm-tname">超越了 {{ targetName }}</span> <span'],
+];
+const ONE_LINE_TITLE = ['</svg>我的歌 · {{ title }}</div>', '</svg><span class="vm-line1">我的歌 · {{ title }}</span></div>'];
+const KEYS_LINK = (label, instead) => [
+  ['<a href="DesktopKeys.dc.html"', '<sc-if value="{{ canSetKeys }}" hint-placeholder-val="{{ true }}"><a href="DesktopKeys.dc.html"'],
+  [label + '</a>', label + '</a></sc-if>' + instead],
+];
+const LAYOUT = {
+  // two rows of tabs (English) push the list down; an empty board says so
+  PortraitLeaderboard: [
+    ['right: 20px; top: 314px; bottom: 86px;', 'right: 20px; top: {{ listTop }}; bottom: 86px;'],
+    ['</sc-for>\n  </ol>', NONE('24px 16px')],
+    ['bottom: 0; height: 660px;', 'bottom: 0; height: min(660px, calc(100% - 84px));'],
+  ],
+  Leaderboard: [
+    ['</sc-for>\n  </ol>', NONE('12px 16px')],
+    ['>TA {{ s.theirs }} <b', '>{{ s.theirLead }}{{ s.theirs }} <b'],
+    ['</b> · 你 {{ s.mine }}</span>', '</b> · {{ s.mineText }}</span>'],
+  ],
+  Results: TARGET,
+  PortraitResults: TARGET,
+  ResultsFailed: [['</svg>能量耗尽 · {{ song }} · {{ diffLabel }}</span>', '</svg><span class="vm-line1">能量耗尽 · {{ song }} · {{ diffLabel }}</span></span>']],
+  Preparing: [ONE_LINE_TITLE],
+  PrepareFailed: [ONE_LINE_TITLE],
+  // the ring stays behind the letter, the tap box as wide as the rest, on any screen shape
+  PortraitResultsFailed: [
+    ['<div style="display: flex; justify-content: space-between; font-size: 12px; color: #aaa0c1"><span>最高连击', '<div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-size: 12px; color: #aaa0c1"><span>最高连击'],
+    ['left: 96px; top: 196px; width: 200px;', 'left: calc(50% - 100px); top: 196px; width: 200px;'],
+  ],
+  PortraitSyncTest: [
+    ['left: 20px; top: 252px; width: 353px;', 'left: 20px; top: 252px; width: calc(100% - 40px);'],
+    ['<svg width="353" height="300" viewBox="0 0 268 290" preserveAspectRatio="xMidYMid slice"', '<svg width="100%" height="300" viewBox="0 0 268 290" preserveAspectRatio="xMidYMid meet"'],
+  ],
+  // the three cards follow each other with one gap; the key window needs a keyboard-size screen
+  PortraitSettings: [
+    ['<section style="position: absolute; left: 20px; right: 20px; top: 168px;', '<div style="position: absolute; left: 20px; right: 20px; top: 168px; display: flex; flex-direction: column; gap: 14px">\n  <section style="'],
+    ['<section style="position: absolute; left: 20px; right: 20px; top: 470px;', '<section style="'],
+    ['<section style="position: absolute; left: 20px; right: 20px; top: 610px;', '<section style="'],
+    ['</section>\n</div>', '</section>\n  </div>\n</div>'],
+    ...KEYS_LINK('用电脑打开可改 →', '<sc-if value="{{ noSetKeys }}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; color: #8f86a8">用电脑打开可改</span></sc-if>'),
+  ],
+  Settings: KEYS_LINK('电脑版设置 →', ''),
+};
+for (const [name, list] of Object.entries(LAYOUT)) PATCHES[name] = [...(PATCHES[name] || []), ...list];
+export default PATCHES;

@@ -303,7 +303,9 @@ export function leaderboard(c) {
         : { rank: '—', name: myName, sub: t(isVmxBoard ? '打一首 VIPERMIX 歌就上榜' : '打一首就上榜'), metric: '', trend: '', showSetName: canSetName, settingsUrl };
     }
   }
-  if (!rows.length) desc = loading ? t('正在载入排行…') : down ? t('排行榜暂时连不上 · 稍后再试') : board === 'track' ? (loggedIn ? t('还没有人上榜 · 第一个就是你') : t('还没有人上榜')) : desc;
+  // Nothing to list: the middle of the list says why, instead of an empty screen.
+  const noneText = rows.length ? '' : loading ? t('正在载入排行…') : down ? t('排行榜暂时连不上 · 稍后再试')
+    : board === 'track' && loggedIn ? t('还没有人上榜 · 第一个就是你') : board !== 'track' && period === 'week' ? t('本周还没有人上榜') : t('还没有人上榜');
   rows = rows.map((r, i) => Object.assign(r, {
     rankColor: i < 3 ? MEDAL[i].c : '#a1a1a6', rankBg: i < 3 ? MEDAL[i].bg : 'rgba(255,255,255,0.06)',
     rowBg: r.who && (r.who === openWho || (myWho && r.who === myWho)) ? 'rgba(94,92,230,0.22)' : 'rgba(28,18,52,0.72)',
@@ -327,7 +329,7 @@ export function leaderboard(c) {
         song: title, id: s ? s.id : b.song, bpm: (s && s.bpm) || 120, diff: d, diffLabel: t(V.LABEL[d]), diffColor: V.COLOR[d],
         hasCover, noCover: !hasCover, cover, canChase, isVmx,
         theirScore: b.score, theirs: V.pad7(b.score), rankTxt: b.grade || '—', rankColor: V.RANK_COLOR[b.grade] || '#a1a1a6',
-        mine: mine ? V.pad7(mine.score) : t('没玩过'),
+        theirLead: t('TA 得分 '), mine: mine ? V.pad7(mine.score) : t('没玩过'), mineText: mine ? t('你 {n}', { n: V.pad7(mine.score) }) : t('你没玩过'),
         gapTxt: !canChase ? t('VIPERMIX 歌曲') : gap == null ? t('目标 {n}', { n: V.fmt(b.score) }) : ahead ? t('你领先 +{n}', { n: V.fmt(gap) }) : gap === 0 ? t('打平') : t('差 {n}', { n: V.fmt(-gap) }),
         gapColor: !canChase ? '#b4b3ff' : gap == null ? '#a1a1a6' : ahead ? '#409cff' : '#ff8aa0',
         btn: t(ahead ? '再刷一次' : '去超越'), href: 'Countdown.dc.html', target: '_self',
@@ -360,6 +362,8 @@ export function leaderboard(c) {
     showDiff: board === 'diff' || board === 'track', showPeriod: board !== 'track',
     diffs: levels.map(d => Object.assign({ label: t(V.LABEL[d]), pick: () => c.setState({ diff: d, player: '' }) }, seg(d, diff))),
     periods: [['week', '本周'], ['all', '全部'], ['s1', '第 1 季']].map(p => Object.assign({ label: t(p[1]), pick: () => c.setState({ period: p[0], player: '' }) }, seg(p[0], period))),
+    showNone: !rows.length, noneText, // English tabs need two rows, unless the screen is a wide one (a tablet)
+    listTop: board === 'diff' && V.getLang() === 'en' && 720 * window.innerWidth / window.innerHeight < 480 ? '356px' : '314px',
     desc, rows, me, showMe, ctx: { song: ctx ? ctx.id : '', bpm: (ctxLocal && ctxLocal.bpm) || '', diff },
     sheetOpen: !!pl, pl: pl || { name: '', songs: [] }, close: () => c.setState({ player: '' }),
   };
@@ -442,7 +446,9 @@ export function settings(c) {
     pick: () => { V.setSetting('orient', id); c.forceUpdate(); } }; });
   const notes = { landscape: ['横屏：左右显示分数和连击，四条轨道更宽。', '看横屏 →', 'SongSelect.dc.html'], portrait: ['竖屏：赛道拉长，按键垫变大，菜单改成上下排。', '看竖屏 →', 'PortraitSongSelect.dc.html'],
     auto: ['跟随手机转向，竖着拿就是竖屏版，不再弹「请横屏」。', '去选歌 →', 'SongSelect.dc.html'] }[orient];
-  return { orients, note: t(notes[0]), previewLabel: t(notes[1]), previewHref: notes[2], latencyText: latencyText(), minus: nudge(c, -10), plus: nudge(c, 10) };
+  // The key window is drawn for a computer (1440×900): on a phone it would be a tiny box, so there's no way in.
+  const canSetKeys = !V.TOUCH || Math.min(window.innerWidth, window.innerHeight) >= 700;
+  return { canSetKeys, noSetKeys: !canSetKeys, orients, note: t(notes[0]), previewLabel: t(notes[1]), previewHref: notes[2], latencyText: latencyText(), minus: nudge(c, -10), plus: nudge(c, 10) };
 }
 // The sync test: a click every 0.6 s; tap with it. Your median offset becomes the sound delay.
 const BEAT = 0.6, NEED = 8;
