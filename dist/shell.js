@@ -365,7 +365,7 @@ let syncHinted = false;
 function syncHint(res) {
   if (syncHinted || Math.abs(res.tapShift || 0) < 0.1) return;
   syncHinted = true;
-  later(() => say(T('音乐和音符对不上？戴蓝牙耳机时，到「设置 → 声音延迟」做一次同步测试'), 6000), 1200);
+  later(() => say(T('音乐和音符对不上？戴蓝牙耳机时，到「设置 → 声音延迟」做一次同步测试'), 6000, true), 1200); // near the top: it would hide 再玩一次
 }
 function failed(res, port) {
   const song = V.song(res.id);
@@ -521,7 +521,7 @@ function keysHint() {
 // ---------------------------------------------------------------- toast
 const toast = document.getElementById('toast');
 let toastTimer = 0;
-function say(text, ms = 2600) { clearTimeout(toastTimer); if (!text) { toast.style.opacity = '0'; return; } toast.textContent = text; toast.style.opacity = '1'; toastTimer = setTimeout(() => { toast.style.opacity = '0'; }, ms); }
+function say(text, ms = 2600, up = false) { clearTimeout(toastTimer); if (text) toast.classList.toggle('up', up); if (!text) { toast.style.opacity = '0'; return; } toast.textContent = text; toast.style.opacity = '1'; toastTimer = setTimeout(() => { toast.style.opacity = '0'; }, ms); }
 
 // ---------------------------------------------------------------- window.VM: what the screens' scripts use
 const VM = window.VM = Object.assign({}, V, {
