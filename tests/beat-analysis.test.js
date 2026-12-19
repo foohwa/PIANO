@@ -313,3 +313,53 @@ test('a short song whose tempo wanders is followed, not laid on a grid that most
     assert.ok(share(found,beats)>=.9,name+' beats on the kick: '+share(found,beats).toFixed(2));
   }
 });
+
+// 120 BPM: 8 loud bars, 12 quiet bars, then the song comes back hard at 40 s.
+function dropSong(quiet=(k,beat)=>[{time:k*beat,strength:.15,band:1,sustain:.1}]){
+  const beat=.5, beats=Array.from({length:128},(_,k)=>k*beat), events=[];
+  beats.forEach((time,k)=>{
+    if(k>=32&&k<80){events.push(...quiet(k,beat));return;}
+    events.push({time,strength:1,band:0,sustain:.1},{time:time+beat/2,strength:.7,band:2,sustain:.1});
+  });
+  return {version:ANALYSIS_VERSION,bpm:120,tempo:120,beats,events:events.sort((a,b)=>a.time-b.time),duration:64};
+}
+const longestRest=chart=>{const times=[...new Set(chart.map(n=>n.time))];return Math.max(...times.slice(1).map((t,i)=>t-times[i]));};
+
+test('a drop is built up to, held back for a breath, then bursts',()=>{
+  const song=dropSong(), map=beatMap(song);
+  assert.deepEqual(map.drops,[80]);
+  assert.deepEqual([64,68,72,76,80,84].map(k=>[map.build[k],map.burst[k]]),[[0,-1],[1,-1],[2,-1],[3,-1],[-1,0],[-1,1]]);
+  for(const difficulty of ['easy','normal','hard']){
+    const chart=makeAudioChart(song,difficulty), moments=(from,to)=>new Set(chart.filter(n=>n.time>=from-.01&&n.time<to-.01).map(n=>n.time)).size;
+    assertPlayable(chart,song,difficulty);
+    assert.equal(moments(difficulty==='hard'?39.5:39,40),0,difficulty+' breath before the drop');
+    assert.equal(moments(40,40.02),1,difficulty+' a note right on the drop');
+    assert.ok(moments(36,39)/3>moments(32,34)/2,difficulty+' the build-up gets busier');
+    assert.ok(moments(40,42)/2>=2*moments(20,32)/12,difficulty+' the drop is at least twice as busy as the quiet part');
+    const both=chart.filter(n=>n.time>=40&&n.time<42&&chart.some(m=>m!==n&&m.time===n.time)).map(n=>n.time);
+    assert.deepEqual([...new Set(both)],difficulty==='easy'?[]:difficulty==='normal'?[40,41]:[40,40.5,41,41.5],difficulty+' two lanes on the drop');
+  }
+});
+
+test('quiet parts have real rests, never longer than about three seconds',()=>{
+  const song=dropSong();
+  for(const difficulty of ['easy','normal','hard']){
+    const chart=makeAudioChart(song,difficulty), quiet=chart.filter(n=>n.time>=16&&n.time<=32.01);
+    assert.ok(longestRest(quiet)>=2,difficulty+' rest in the quiet part: '+longestRest(quiet));
+    assert.ok(longestRest(chart)<=3.2,difficulty+' longest rest: '+longestRest(chart));
+  }
+  // No steady grid, and every quiet sound a little late: the notes follow those sounds instead of stopping.
+  const loose=dropSong((k,beat)=>[{time:k*beat+.1,strength:.15,band:1,sustain:.1}]);
+  loose.beats=loose.beats.map((time,k)=>time+(k%2?.004:0));
+  for(const difficulty of ['easy','normal','hard']){
+    const chart=makeAudioChart(loose,difficulty);assertPlayable(chart,loose,difficulty);
+    assert.ok(longestRest(chart)<=3.25,difficulty+' no long hole: '+longestRest(chart));
+  }
+});
+
+test('one odd bar does not flip a section, and a song with no drop keeps its own levels',()=>{
+  const song=dropSong((k,beat)=>[{time:k*beat,strength:k>=44&&k<48?.9:.15,band:1,sustain:.1}]);
+  assert.ok(beatMap(song).levels.slice(36,60).every(level=>level===0));
+  const flat={...song,events:song.beats.map((time,k)=>({time,strength:k>=32&&k<40?.2:1,band:0,sustain:.1})).filter((e,k)=>k<64),beats:song.beats.slice(0,44),duration:22};
+  assert.deepEqual(beatMap(flat).drops,[]);
+});
