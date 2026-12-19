@@ -1,7 +1,7 @@
 // VIPERMIX: the design prototype's screens (screens.js) as the game's pages. This file mounts a screen,
 // moves between screens (sideways or upright), starts the game (play.js) and feeds every screen real data
 // through window.VM (vm.js). Ported from the prototype's own runtime in design/vipermix-prototype.html.
-import SCREENS from './screens.js?v=084a9a0acf';
+import SCREENS from './screens.js?v=5fbf152593';
 import * as V from './vm.js?v=790e29d640';
 import { createGame } from './play.js?v=ac11baa407';
 import * as SCREEN_LOGIC from './screens-logic.js?v=051987a6f6';
@@ -541,7 +541,10 @@ function askNotes(id, diff) {
       await V.rateNotes(id, diff, b.dataset.answer);
       if (dlg.open) dlg.close();
       redrawAll(); say(T('收到，谢谢'));
-    } catch { err.textContent = T('没发出去，请再试一次'); b.classList.remove('on'); }
+    } catch {
+      b.classList.remove('on');
+      if (dlg.open) err.textContent = T('没发出去，请再试一次'); else say(T('没发出去，请再试一次'));   // closed while it was sending
+    }
     sending = false; answers.forEach(x => { x.disabled = false; });
   };
   dlg.addEventListener('click', e => {

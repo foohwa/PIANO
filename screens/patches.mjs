@@ -515,7 +515,7 @@ const KEYS_LINK = (label, instead) => [
   [label + '</a>', label + '</a></sc-if>' + instead],
 ];
 // "音符有问题？" under a finished or failed game; "已反馈" once answered (shell.js askNotes).
-const NOTES = (style) => `<sc-if value="{{ askNotes }}" hint-placeholder-val="{{ true }}"><a href="#" role="button" data-action="rateNotes" data-song="{{ songId }}" data-diff="{{ diff }}" class="vm-notes" style="${style}">音符有问题？</a></sc-if><sc-if value="{{ notesSent }}" hint-placeholder-val="{{ false }}"><span class="vm-notes" style="${style}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>已反馈</span></sc-if>`;
+const NOTES = (style) => `<sc-if value="{{ askNotes }}" hint-placeholder-val="{{ true }}"><a href="#" data-action="rateNotes" data-song="{{ songId }}" data-diff="{{ diff }}" class="vm-notes" style="${style}">音符有问题？</a></sc-if><sc-if value="{{ notesSent }}" hint-placeholder-val="{{ false }}"><span class="vm-notes" style="${style}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>已反馈</span></sc-if>`;
 const NOTES_IN_ROW = ['>更换歌曲</a>', `>更换歌曲</a>\n      ${NOTES('flex: none; padding: 0 4px')}`];
 const LAYOUT = {
   // two rows of tabs (English) push the list down; an empty board says so
