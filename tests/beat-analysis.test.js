@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {analyzePcm,makeAudioChart,beatMap,spectralFlux,rephase,ANALYSIS_VERSION} from '../dist/beat-analysis.js';
+import {analyzePcm,makeAudioChart,beatMap,spectralFlux,fluxBands,steadyBeats,rephase,ANALYSIS_VERSION} from '../dist/beat-analysis.js';
 import {SONG_LIMIT} from '../dist/engine.js';
 // Playable on a phone: lanes in range, nothing past the end, no lane reused within
 // .18 s of its last note ending, at most two lanes at once (never on Chill), and
@@ -215,4 +215,101 @@ test('a stretch where the hits land between the beats moves over by half a beat,
   assert.deepEqual(moved.slice(48),beats.slice(48));
   // A grid already on the hits is left alone.
   assert.deepEqual(rephase(beats,beats.map(time=>({time,strength:1,band:0})),beat),beats);
+});
+
+// A dance track: kick on every beat and an open hi-hat between beats, except in
+// the break, where only a loud bass note halfway between the beats plays on.
+function danceTrack({bpm=150,duration=60,breaks=[],shiftAt=Infinity,shift=0,first=.2}){
+  const beat=60/bpm,samples=new Float32Array(rate*duration),kicks=[];
+  const add=(time,length,wave)=>{const from=Math.round(time*rate);for(let i=0;i<length*rate&&from+i<samples.length;i++)samples[from+i]+=wave(i/rate);};
+  const kick=x=>.8*Math.sin(2*Math.PI*(55*x+4*(1-Math.exp(-x*40))))*Math.exp(-x*12)+(x<.006?.25*Math.sin(2*Math.PI*3200*x):0);
+  const bass=x=>.3*Math.sin(2*Math.PI*70*x)*Math.min(1,x*60)*Math.min(1,Math.max(0,(beat*.45-x)*60));
+  const hat=x=>.12*Math.sin(2*Math.PI*4100*x+9*Math.sin(2*Math.PI*1730*x))*Math.exp(-x*45);
+  for(let k=0;;k++){
+    let t=first+k*beat;if(t>=shiftAt)t+=shift*beat;if(t>=duration-.5)break;
+    kicks.push(t);const quiet=breaks.some(([a,b])=>t>=a&&t<b);
+    if(!quiet)add(t,.25,kick);
+    add(t+beat/2,beat*.45,bass);add(t+beat/2,.1,hat);
+  }
+  return {samples,kicks,beat};
+}
+const onKicks=(beats,kicks)=>beats.filter(b=>kicks.some(k=>Math.abs(k-b)<.045)).length/beats.length;
+
+test('the beat stays on the kick through breaks where only an off-beat bass plays on',()=>{
+  for(const bpm of [140,150,160]){
+    const breaks=[[16,28],[40,52]],{samples,kicks,beat}=danceTrack({bpm,breaks}), analysis=analyzePcm([samples],rate);
+    assert.ok(Math.abs(analysis.tempo-bpm)<.05,'tempo '+analysis.tempo);
+    assert.ok(onKicks(analysis.beats,kicks)>=.99,bpm+' beats on the kick: '+onKicks(analysis.beats,kicks).toFixed(2));
+    const gaps=analysis.beats.slice(1).map((t,i)=>t-analysis.beats[i]);
+    assert.ok(gaps.every(g=>Math.abs(g-beat)<.005),bpm+' one steady grid');
+    for(const difficulty of ['easy','normal','hard'])assertPlayable(makeAudioChart(analysis,difficulty),analysis,difficulty);
+  }
+});
+
+test('a track cut in the middle of a beat is followed to its new place, and only there',()=>{
+  for(const shift of [.5,.3]){
+    const {samples,kicks}=danceTrack({duration:100,shiftAt:50,shift}), steady=steadyBeats(fluxBands([samples],rate));
+    assert.ok(steady,'still a steady track');assert.equal(steady.parts,2);
+    const analysis=analyzePcm([samples],rate);
+    assert.ok(onKicks(analysis.beats,kicks)>=.97,shift+' beats on the kick: '+onKicks(analysis.beats,kicks).toFixed(2));
+  }
+});
+
+// The place in the beat a song's kicks and snares really mark, against the beats found.
+const share=(beats,marks)=>beats.filter(b=>marks.some(k=>Math.abs(k-b)<.045)).length/beats.length;
+function drums(duration,hits){
+  const samples=new Float32Array(rate*duration);let seed=7;const noise=()=>(seed=(seed*16807)%2147483647)/1073741823.5-1;
+  const sound={
+    kick:x=>.8*Math.sin(2*Math.PI*(55*x+4*(1-Math.exp(-x*40))))*Math.exp(-x*12),
+    bass:(x,length)=>.55*Math.sin(2*Math.PI*62*x)*Math.min(1,x*90)*Math.min(1,Math.max(0,(length-x)*60)),
+    snare:x=>.45*noise()*Math.exp(-x*28)+.2*Math.sin(2*Math.PI*190*x)*Math.exp(-x*30),
+    hat:x=>.08*noise()*Math.exp(-x*90),
+  };
+  for(const [kind,time,length] of hits){const from=Math.round(time*rate);for(let i=0;i<length*rate&&from+i<samples.length;i++)samples[from+i]+=sound[kind](i/rate,length);}
+  return samples;
+}
+
+test('a hip-hop beat follows its snare on two and four, not kicks and bass that fall between the beats',()=>{
+  const beat=60/100,hits=[],beats=[];
+  for(let bar=0;bar*4*beat<60;bar++){
+    const at=q=>.3+(bar*4+q)*beat;for(let q=0;q<4;q++)beats.push(at(q));
+    for(const q of [1.5,2.5,0])hits.push(['kick',at(q),.25]);
+    hits.push(['bass',at(1.5),beat*.9],['bass',at(3.5),beat*.9],['snare',at(1),.2],['snare',at(3),.2]);
+    for(let q=0;q<4;q+=.5)hits.push(['hat',at(q),.05]);
+  }
+  const analysis=analyzePcm([drums(60,hits)],rate);
+  assert.ok(Math.abs(analysis.tempo-100)<.1,'tempo '+analysis.tempo);
+  assert.ok(share(analysis.beats,beats)>=.97,'beats on the beat: '+share(analysis.beats,beats).toFixed(2));
+});
+
+test('a long break with a loud held off-beat bass does not move the beat',()=>{
+  // Kicks for 10 s, then 40 s with only the bass between the beats, then kicks again.
+  const beat=60/150,hits=[],beats=[];
+  for(let k=0;;k++){
+    const t=.2+k*beat;if(t>=120)break;beats.push(t);
+    if(t<10||t>=50)hits.push(['kick',t,.25]);
+    hits.push(['bass',t+beat/2,beat*.48],['hat',t+beat/2,.05]);
+  }
+  const samples=drums(120,hits), steady=steadyBeats(fluxBands([samples],rate));
+  assert.equal(steady.parts,1,'no cut');
+  const analysis=analyzePcm([samples],rate);
+  assert.ok(share(analysis.beats,beats)>=.97,'beats on the kick: '+share(analysis.beats,beats).toFixed(2));
+});
+
+test('a song that does not keep one tempo is left to the beat tracker',()=>{
+  // The same track played up to 6% faster and slower, as a live band would.
+  const {samples}=danceTrack({duration:70}),drifting=Float32Array.from({length:rate*60},(_,i)=>{const t=i/rate,x=(t+.3*Math.sin(t/10*Math.PI/1.5))*rate,k=Math.max(0,Math.floor(x));return samples[k]+(samples[k+1]-samples[k])*(x-k);});
+  assert.equal(steadyBeats(fluxBands([drifting],rate)),null);
+});
+
+test('a short song whose tempo wanders is followed, not laid on a grid that mostly agrees',()=>{
+  // Kicks only, each gap a little longer or shorter than the last.
+  for(const [bpm,amount,turn,duration] of [[60,.02,30,31],[60,.05,4,45],[90,.05,4,180]]){
+    const hits=[],beats=[];let t=.3,i=0;
+    while(t<duration-.4){beats.push(t);hits.push(['kick',t,.2]);t+=60/bpm*(1+amount*Math.sin(i++/turn));}
+    const name=`${bpm} BPM, ${amount*100}% over ${duration} s`, samples=drums(duration,hits);
+    assert.equal(steadyBeats(fluxBands([samples],rate)),null,name);
+    const found=analyzePcm([samples],rate).beats;
+    assert.ok(share(found,beats)>=.9,name+' beats on the kick: '+share(found,beats).toFixed(2));
+  }
 });
