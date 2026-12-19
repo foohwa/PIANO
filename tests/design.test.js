@@ -102,3 +102,21 @@ test('same-origin rankings API, VIPERMIX songs ranked, phone uploads local only,
   assert.equal(V.ranked({ kind: 'upload' }), false);
   assert.doesNotMatch(read('shell.js'), /\/VIPERMIX\/\.test/);
 });
+
+test('"how were the notes?": the link shows once per song and level, never for a phone upload', () => {
+  const song = { id: 'mohicans', kind: 'recorded' }, upload = { id: 'up-1', kind: 'upload' }, sent = new Set();
+  const before = globalThis.window;
+  globalThis.window = { VM: { ...V, song: id => (id === 'up-1' ? upload : song), canRateNotes: s => V.ranked(s), notesRated: (id, d) => sent.has(id + d) } };
+  try {
+    for (const fn of [LOGIC.results, LOGIC.resultsFailed]) {
+      sent.clear();
+      const at = (id, diff) => { const v = fn({ props: { result: { id, diff, song: 'x', total: 1 } } }); return [v.askNotes, v.notesSent, v.songId, v.diff]; };
+      assert.deepEqual(at('mohicans', 'expert'), [true, false, 'mohicans', 'expert']);
+      sent.add('mohicansexpert');
+      assert.deepEqual(at('mohicans', 'expert'), [false, true, 'mohicans', 'expert']);
+      assert.deepEqual(at('mohicans', 'normal').slice(0, 2), [true, false], 'another level can still be answered');
+      assert.deepEqual(at('up-1', 'normal').slice(0, 2), [false, false]);
+    }
+  } finally { globalThis.window = before; }
+  for (const n of ['Results', 'PortraitResults', 'ResultsFailed', 'PortraitResultsFailed']) assert.match(SCREENS.screens[n + '.dc.html'].markup, /data-action="rateNotes"/, n);
+});

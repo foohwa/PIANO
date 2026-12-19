@@ -514,6 +514,9 @@ const KEYS_LINK = (label, instead) => [
   ['<a href="DesktopKeys.dc.html"', '<sc-if value="{{ canSetKeys }}" hint-placeholder-val="{{ true }}"><a href="DesktopKeys.dc.html"'],
   [label + '</a>', label + '</a></sc-if>' + instead],
 ];
+// "音符有问题？" under a finished or failed game; "已反馈" once answered (shell.js askNotes).
+const NOTES = (style) => `<sc-if value="{{ askNotes }}" hint-placeholder-val="{{ true }}"><a href="#" role="button" data-action="rateNotes" data-song="{{ songId }}" data-diff="{{ diff }}" class="vm-notes" style="${style}">音符有问题？</a></sc-if><sc-if value="{{ notesSent }}" hint-placeholder-val="{{ false }}"><span class="vm-notes" style="${style}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>已反馈</span></sc-if>`;
+const NOTES_IN_ROW = ['>更换歌曲</a>', `>更换歌曲</a>\n      ${NOTES('flex: none; padding: 0 4px')}`];
 const LAYOUT = {
   // two rows of tabs (English) push the list down; an empty board says so
   PortraitLeaderboard: [
@@ -526,13 +529,18 @@ const LAYOUT = {
     ['>TA {{ s.theirs }} <b', '>{{ s.theirLead }}{{ s.theirs }} <b'],
     ['</b> · 你 {{ s.mine }}</span>', '</b> · {{ s.mineText }}</span>'],
   ],
-  Results: TARGET,
-  PortraitResults: TARGET,
-  ResultsFailed: [['</svg>能量耗尽 · {{ song }} · {{ diffLabel }}</span>', '</svg><span class="vm-line1">能量耗尽 · {{ song }} · {{ diffLabel }}</span></span>']],
+  Results: [...TARGET, NOTES_IN_ROW],
+  // 更换歌曲 takes the left half and the notes link the right one, or the whole line when there's no link
+  PortraitResults: [...TARGET,
+    ['left: 20px; right: 20px; bottom: 18px; height: 44px;', 'left: 20px; right: {{ changeRight }}; bottom: 18px; height: 44px;'],
+    ['>更换歌曲</a>', `>更换歌曲</a>\n  ${NOTES('position: absolute; left: 50%; right: 20px; bottom: 18px')}`],
+  ],
+  ResultsFailed: [NOTES_IN_ROW, ['</svg>能量耗尽 · {{ song }} · {{ diffLabel }}</span>', '</svg><span class="vm-line1">能量耗尽 · {{ song }} · {{ diffLabel }}</span></span>']],
   Preparing: [ONE_LINE_TITLE],
   PrepareFailed: [ONE_LINE_TITLE],
   // the ring stays behind the letter, the tap box as wide as the rest, on any screen shape
   PortraitResultsFailed: [
+    ['>更换歌曲</a>', `>更换歌曲</a>\n    ${NOTES('margin-top: -4px')}`],
     ['<div style="display: flex; justify-content: space-between; font-size: 12px; color: #aaa0c1"><span>最高连击', '<div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-size: 12px; color: #aaa0c1"><span>最高连击'],
     ['left: 96px; top: 196px; width: 200px;', 'left: calc(50% - 100px); top: 196px; width: 200px;'],
   ],

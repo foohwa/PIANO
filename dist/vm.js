@@ -6,8 +6,8 @@ import { CLASSICS, makeScoreChart } from './classics.js?v=6d7710a974';
 import { SONG_LIMIT, SONG_FADE, limitChart, syncStep } from './engine.js?v=485a892415';
 import { makeAudioChart, beatMap, ANALYSIS_VERSION } from './beat-analysis.js?v=362a581234';
 import { Soundtrack } from './audio.js?v=10a134baf2';
-import * as R from './ranking.js?v=a6cad82681';
-import EN from './en.js?v=4491cb60ff';
+import * as R from './ranking.js?v=6d07ddef86';
+import EN from './en.js?v=dd3d7cf729';
 import { loadMemberSongs, loadChart } from './member-songs.js?v=44df8e9811';
 
 const store = {
@@ -277,6 +277,16 @@ export function cached(key, load, ttl = 60000) {
 }
 export const failed = key => !!(cache.get(key) || {}).failed;
 export const forget = prefix => { for (const k of cache.keys()) if (k.startsWith(prefix)) cache.delete(k); };
+// "How were the notes?": one answer per song and level each season (a new season means new notes).
+const notesKey = (id, diff) => `${SEASON}|${id}|${diff}`;
+const notesSent = store.get('vm2-notes', {});
+export const canRateNotes = s => ON_SITE && ranked(s);          // not for songs picked from this phone
+export const notesRated = (id, diff) => !!notesSent[notesKey(id, diff)];
+export async function rateNotes(id, diff, answer) {
+  await R.sendNotes(id, ENGINE[diff], answer);
+  notesSent[notesKey(id, diff)] = answer;
+  store.set('vm2-notes', notesSent);
+}
 export const board = (id, diff, season = SEASON) => cached(`board|${id}|${diff}|${season}`, () => R.board(id, ENGINE[diff], season));
 export const songsBoard = (period, season = SEASON) => cached(`songs|${period}|${season}`, () => R.songs(period, season));
 export const playersBoard = (period, diff, season = SEASON, songsFilter = 'all') => cached(`players|${period}|${diff || ''}|${season}|${songsFilter}`, () => R.players(period, diff ? ENGINE[diff] : '', season, songsFilter));
