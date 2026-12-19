@@ -53,6 +53,7 @@ test('in Fever, the extra second lanes land with a note and never inside a hold'
     assert.ok(added > (diff === 'expert' ? 8 : 4), diff + ' added ' + added);
     for (const n of more) for (const h of more) if (h !== n && h.type === 'hold' && h.lane === n.lane) assert.ok(n.time < h.time - 0.05 || n.time > h.time + h.duration + 0.1 || n === h, `${diff}: lane ${n.lane} at ${n.time} inside a hold`);
     assert.equal(V.feverDoubles(plain, f, 'chill').length, plain.length, 'Chill gets no extra notes');
+    for (const n of more) for (const m of more) if (m !== n && m.lane === n.lane && m.time >= n.time) assert.ok(m.time - n.time - (n.duration || 0) >= 0.179, `${diff}: lane ${n.lane} used again too soon at ${m.time}`);
   }
 });
 

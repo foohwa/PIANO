@@ -363,3 +363,37 @@ test('one odd bar does not flip a section, and a song with no drop keeps its own
   const flat={...song,events:song.beats.map((time,k)=>({time,strength:k>=32&&k<40?.2:1,band:0,sustain:.1})).filter((e,k)=>k<64),beats:song.beats.slice(0,44),duration:22};
   assert.deepEqual(beatMap(flat).drops,[]);
 });
+
+test('the drop always has its note, also in a fast song and when the hit comes a little early',()=>{
+  for(const beat of [.5,.4,.375])for(const early of [0,.03,.06]){
+    const song=dropSong(), at=time=>time/.5*beat;
+    Object.assign(song,{bpm:Math.round(60/beat),tempo:60/beat,duration:at(64),beats:song.beats.map(at)});
+    song.events=song.events.map(e=>({...e,time:at(e.time)-(e.time>=40&&Number.isInteger(e.time*2)?early:0)}));
+    assert.deepEqual(beatMap(song).drops,[80]);
+    for(const difficulty of ['easy','normal','hard']){
+      const chart=makeAudioChart(song,difficulty), drop=song.beats[80], name=`${difficulty}, beat ${beat}, ${early} early`;
+      assertPlayable(chart,song,difficulty);
+      const on=k=>chart.some(n=>n.time>song.beats[k]-early-.02&&n.time<song.beats[k]+.02);
+      assert.ok(on(80),name+': a note on the drop');
+      if(difficulty!=='easy')assert.ok([81,82,83].every(on),name+': a note on every beat of its first bar');
+      assert.ok(!chart.some(n=>n.time>drop-early-beat*.9&&n.time<drop-early-.02),name+': nothing in the beat before it');
+    }
+  }
+});
+
+test('a drop with no clear hit on its first beat, in a song that is not steady, still has its note',()=>{
+  const song=dropSong();song.beats=song.beats.map((time,k)=>time+(k%2?.004:0));
+  song.events=song.events.filter(e=>Math.abs(e.time-40)>.1&&Math.abs(e.time-39.5)>.1&&Math.abs(e.time-39)>.1);
+  // The bass still marks the first beat of the bar, though it is missing on the drop.
+  song.events=song.events.map(e=>e.band===0&&e.time%2?{...e,strength:.8}:e);
+  assert.deepEqual(beatMap(song).drops,[80]);
+  for(const difficulty of ['easy','normal','hard'])assert.ok(makeAudioChart(song,difficulty).some(n=>Math.abs(n.time-40)<=.13),difficulty);
+});
+
+test('a song that starts in the middle of a bar does not get a drop out of its first full bar',()=>{
+  // One beat, then a first full bar a little softer than the next, as intros often are.
+  const beat=.5, beats=Array.from({length:129},(_,k)=>k*beat), loud=k=>k<33||k>=81;
+  const events=beats.flatMap((time,k)=>loud(k)?[{time,strength:k>0&&k<5?.85:1,band:k%4===1?0:2,sustain:.1}]:[{time,strength:.15,band:1,sustain:.1}]);
+  const map=beatMap({version:ANALYSIS_VERSION,bpm:120,tempo:120,beats,events,duration:64.5});
+  assert.equal(map.downbeat,1);assert.deepEqual(map.drops,[81]);
+});
