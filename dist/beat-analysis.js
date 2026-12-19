@@ -1,6 +1,6 @@
 // Audio-derived onsets, not a fixed/random chart. Runs in a worker in the browser.
 // Saved songs analysed by an older version are analysed again when picked.
-export const ANALYSIS_VERSION=4;
+export const ANALYSIS_VERSION=5;
 export function analyzePcm(channels, sampleRate, onProgress = () => {}) {
   const length=channels[0]?.length||0, hop=Math.max(1,Math.round(sampleRate*.01));
   const frameCount=Math.ceil(length/hop), dt=hop/sampleRate;
@@ -72,10 +72,11 @@ export function analyzePcm(channels, sampleRate, onProgress = () => {}) {
   }
   // The beat grid, then lined up with the song's own attacks: the pulse peaks a
   // little before the sound is heard, so the grid moves by the typical gap.
-  const pulse=pulseBeats(spectralFlux(channels,sampleRate,p=>onProgress(.45+.35*p))), near=nearFinder(events);
+  const flux3=fluxBands(channels,sampleRate,p=>onProgress(.45+.35*p)), steady=steadyBeats(flux3), pulse=steady||pulseBeats(flux3.all), near=nearFinder(events);
   const gaps=pulse.beats.map(time=>near(time,.06)?.time-time).filter(Number.isFinite).sort((a,b)=>a-b);
   const shift=Math.max(-.04,Math.min(.04,gaps[gaps.length>>1]??0));
-  const beats=rephase(pulse.beats.map(time=>Math.round((time+shift)*1000)/1000).filter(time=>time>=0&&time<duration),events,60/pulse.bpm);
+  const placed=pulse.beats.map(time=>Math.round((time+shift)*1000)/1000).filter(time=>time>=0&&time<duration);
+  const beats=steady?placed:rephase(placed,events,60/pulse.bpm);
   // The tempo shown for the song is the one its notes follow.
   const tempo=pulse.bpm;bpm=Math.round(tempo);
   const melody=melodyTrack(channels,sampleRate,p=>onProgress(.8+.17*p));
@@ -130,29 +131,196 @@ function channelPower(channels,begin,length,window,re,im,out){
   }
   return out;
 }
-export function spectralFlux(channels,sampleRate,onProgress=()=>{}){
+export const spectralFlux=(channels,sampleRate,onProgress)=>fluxBands(channels,sampleRate,onProgress).all;
+// The same pulse, and beside it the rises in the treble alone (above 2 kHz) and
+// in the bass alone (30-160 Hz). The bass is measured by its strength, not in
+// decibels, where a soft bass note rises as far as a kick drum does: once as it
+// is, once gently compressed so a quieter kick still shows.
+// Two more tell drums from notes: a drum's burst is over within 80 ms, a note
+// rings on. "kick" holds the short bursts at 100-300 Hz, where a kick starts
+// before it falls into the bass, and "snare" those above 1.2 kHz.
+export function fluxBands(channels,sampleRate,onProgress=()=>{}){
   const length=channels[0]?.length||0, hop=sampleRate*FRAME, frames=Math.max(1,Math.floor(length/hop));
   const window=Float32Array.from({length:FFT_SIZE},(_,i)=>.5-.5*Math.cos(2*Math.PI*i/FFT_SIZE));
   const top=Math.min(5000,sampleRate*.475), edges=Array.from({length:BANDS+1},(_,i)=>Math.round(40*Math.pow(top/40,i/BANDS)/sampleRate*FFT_SIZE));
+  const bassFrom=Math.ceil(30/sampleRate*FFT_SIZE),bassTo=Math.ceil(160/sampleRate*FFT_SIZE),bassBins=bassTo-bassFrom,deep=new Float32Array(frames*bassBins);let peak=1e-12;
   const power=new Float64Array(frames*BANDS), re=new Float64Array(FFT_SIZE), im=new Float64Array(FFT_SIZE), bins=new Float64Array(FFT_SIZE/2);let loudest=1e-12;
   for(let t=0;t<frames;t++){
     // Each channel is measured on its own, so opposite-phase stereo never cancels.
     channelPower(channels,Math.round(t*hop)-FFT_SIZE/2,length,window,re,im,bins);
     for(let b=0;b<BANDS;b++){const from=edges[b],to=Math.max(from+1,edges[b+1]);let sum=0;for(let k=from;k<to;k++)sum+=bins[k];power[t*BANDS+b]=sum;}
     for(let b=0;b<BANDS;b++)loudest=Math.max(loudest,power[t*BANDS+b]);
+    for(const v of bins)if(v>peak)peak=v;
+    for(let k=0;k<bassBins;k++)deep[t*bassBins+k]=Math.sqrt(bins[bassFrom+k]);
     if(t%2000===0)onProgress(.8*t/frames);
   }
+  peak=Math.sqrt(peak);
   const floor=loudest*1e-8;
   for(let i=0;i<power.length;i++)power[i]=10*Math.log10(Math.max(floor,power[i]));
   // A rise counts against the loudest neighbouring band two frames earlier, so vibrato and slides don't read as hits.
-  const env=new Float32Array(frames);
+  const all=new Float32Array(frames),high=new Float32Array(frames),bass=new Float32Array(frames),bassSoft=new Float32Array(frames);
+  const treble=edges.findIndex(k=>k*sampleRate/FFT_SIZE>=2000);
   for(let t=2;t<frames;t++){
     let sum=0;
-    for(let b=0;b<BANDS;b++){const p=(t-2)*BANDS;sum+=Math.max(0,power[t*BANDS+b]-Math.max(power[p+Math.max(0,b-1)],power[p+b],power[p+Math.min(BANDS-1,b+1)]));}
-    env[t]=sum/BANDS;
+    for(let b=0;b<BANDS;b++){
+      const p=(t-2)*BANDS,rise=Math.max(0,power[t*BANDS+b]-Math.max(power[p+Math.max(0,b-1)],power[p+b],power[p+Math.min(BANDS-1,b+1)]));
+      sum+=rise;if(treble>0&&b>=treble)high[t]+=rise;
+    }
+    all[t]=sum/BANDS;
+    for(let k=0;k<bassBins;k++){const now=deep[t*bassBins+k]/peak,before=deep[(t-2)*bassBins+k]/peak;if(now>before){bass[t]+=now-before;bassSoft[t]+=Math.log1p(75*now)-Math.log1p(75*before);}}
   }
+  const [kick,snare]=drumBursts(channels,sampleRate,frames,[[100,300],[1200,5000]]);
   onProgress(1);
-  return env;
+  return {all,high,bass,bassSoft,kick,snare};
+}
+// How far each range of the sound jumps up within 20 ms and drops again within 80.
+function drumBursts(channels,sampleRate,frames,ranges){
+  const length=channels[0]?.length||0, hop=sampleRate*FRAME, size=2**Math.round(Math.log2(sampleRate*.023));
+  const window=Float32Array.from({length:size},(_,i)=>.5-.5*Math.cos(2*Math.PI*i/size)), re=new Float64Array(size), im=new Float64Array(size), bins=new Float64Array(size/2);
+  const spans=ranges.map(([from,to])=>[Math.round(from/sampleRate*size),Math.min(size/2,Math.round(to/sampleRate*size)+1)]), level=ranges.map(()=>new Float32Array(frames));
+  for(let t=0;t<frames;t++){
+    channelPower(channels,Math.round(t*hop)-size/2,length,window,re,im,bins);
+    spans.forEach(([from,to],r)=>{let sum=0;for(let k=from;k<to;k++)sum+=bins[k];level[r][t]=Math.sqrt(sum);});
+  }
+  return level.map(x=>x.map((v,t)=>t<2||t+8>=frames?0:Math.max(0,Math.min(v-x[t-2],v-x[t+8]))));
+}
+// Dance music is made on a grid: one tempo, from the first kick to the last.
+// Following it beat by beat goes wrong where the drums drop out, because the
+// tracker slides onto whatever still sounds (often a bass halfway between the
+// beats) and may stay there. So the whole song is asked first: which tempo, and
+// which place in the beat, do its drums agree on? Every beat then sits on that
+// one grid, through the breaks too. Returns null when the song doesn't keep one
+// tempo (a live drummer, a medley), and pulseBeats below follows it instead.
+export function steadyBeats({all,high,bass,bassSoft,kick,snare}){
+  const n=all.length;if(n*FRAME<30)return null;   // too short to tell a steady song from a lucky stretch
+  // Each part against its own level over the last and next 4 seconds, so a loud chorus doesn't outvote the rest.
+  const levelled=x=>{
+    const sum=new Float64Array(n+1);for(let i=0;i<n;i++)sum[i+1]=sum[i]+x[i];
+    const floor=.25*sum[n]/n+1e-9, out=new Float64Array(n);
+    for(let i=0;i<n;i++){const a=Math.max(0,i-400),b=Math.min(n,i+400);out[i]=Math.min(8,x[i]/((sum[b]-sum[a])/(b-a)+floor));}
+    return smooth(out,2);
+  };
+  // The bass, which tells the kick, keeps the song's own loud and quiet: a long
+  // break with only a bass note in it must not count as much as the kicks do.
+  const plain=x=>{let level=0;for(const v of x)level+=v/n;return smooth(x.map(v=>Math.min(8,v/(level+1e-9))),2);};
+  const a=levelled(all), soft=levelled(bassSoft), h=levelled(high), b=plain(bass), drum=plain(kick), clap=smooth(snare,1), deep=plain(bassSoft).map((v,i)=>v+b[i]), low=deep.map((v,i)=>v+KICK_SIDE*drum[i]), moves=deep.map((v,i)=>v+KICK_MOVE*drum[i]), hits=a.map((v,i)=>v+soft[i]+h[i]);
+  let best=null;
+  for(const period of gridTempos(hits)){const grid=layGrid(period,hits,low,moves,clap);if(!best||grid.score>best.score)best=grid;}
+  return best&&best.agree>=STEADY?best:null;
+}
+// How much of the song must sit on the grid. The 39 steady tracks measured reach
+// .69 to 1, one whose tempo drifts by a few percent .54 at most. Two songs joined
+// can land in between; the tracker does no better on those, so either will do.
+const STEADY=.62;
+// How much a kick's short burst counts beside the rise of the bass: a little
+// when picking the side of the beat, where a plucked bass bursts as well, and
+// more when asking whether the track moved, which a held bass note must not say.
+const KICK_SIDE=.5, KICK_MOVE=1.5;
+// How far the snare must favour every second beat to overrule the bass. Songs
+// with a snare on beats 2 and 4 alone measure .7 to 1, dance tracks at most .43.
+const BACKBEAT=.55;
+// How many beats' worth of kicks a move to another place in the beat must win.
+const MOVE=110;
+const PACES=[2,...Array.from({length:73},(_,i)=>1.1+i*.025).filter(p=>[1.333,1.5,1.667,2,2.333,2.5,2.667].every(r=>Math.abs(p-r)>.045))];
+function layGrid(period,hits,low,moves,clap){
+  const n=hits.length, places=Math.round(period), count=Math.floor((n-1)/period), reach=Math.round(places*.13), wrap=j=>(j%places+places)%places;
+  const value=(x,q)=>{const i=Math.floor(q);return i>=0&&i+1<n?x[i]+(x[i+1]-x[i])*(q-i):0;};
+  // One beat laid over all the others (from beat k0 to k1): how hard each place in it is hit.
+  const fold=(x,k0=0,k1=count)=>{const sum=new Float64Array(places);for(let k=k0;k<k1;k++)for(let j=0;j<places;j++)sum[j]+=value(x,(k+j/places)*period);return sum;};
+  const highest=(x,c,r)=>{let top=wrap(c);for(let d=-r;d<=r;d++)if(x[wrap(c+d)]>x[top])top=wrap(c+d);return top;};
+  // Hip-hop kicks fall anywhere, but its snare marks every second beat. How hard
+  // the snare hits on the even beats and on the odd ones, at a place in the beat.
+  const secondBeat=(k0,k1,at)=>{
+    const sum=[0,0];for(let k=k0;k<k1;k++){let top=0;for(let d=-reach;d<=reach;d++)top=Math.max(top,value(clap,(k+at/places)*period+d));sum[k&1]+=top;}
+    return sum;
+  };
+  // Hi-hats and bass notes fill the other side of the beat and can be louder
+  // there; the kick is the hardest rise in the bass, so the bass picks the side,
+  // unless a snare on every second beat says otherwise.
+  const place=(k0,k1)=>{const hit=fold(hits,k0,k1),kick=fold(low,k0,k1),at=highest(hit,0,places>>1),other=at+(places>>1);
+    const [a,b]=secondBeat(k0,k1,at), [c,d]=secondBeat(k0,k1,other), all=(a+b+c+d)/2+1e-9, here=Math.abs(a-b)/all, there=Math.abs(c-d)/all, snare=Math.max(here,there)>=BACKBEAT&&Math.max(here,there)>2*Math.min(here,there);
+    return (snare?there>here:kick[highest(kick,other,reach)]>kick[highest(kick,at,reach)])?highest(hit,other,reach):at;
+  };
+  // A track cut in the middle of a beat carries on from another place. Staying
+  // is free; a move must win back MOVE beats' worth of kicks, so a break where
+  // only an off-beat bass plays on doesn't move anything.
+  const wide=smooth(moves,3);let mean=0;for(const v of wide)mean+=v/n;
+  const score=new Float64Array(places), from=[];
+  for(let k=0;k<count;k++){
+    let top=0;for(let j=1;j<places;j++)if(score[j]>score[top])top=j;
+    const back=new Int16Array(places), jump=score[top]-MOVE*mean;
+    for(let j=0;j<places;j++){if(k&&jump>score[j]){back[j]=top;score[j]=jump;}else back[j]=j;score[j]+=value(wide,(k+j/places)*period);}
+    from.push(back);
+  }
+  let j=0;for(let q=1;q<places;q++)if(score[q]>score[j])j=q;
+  const total=score[j]/count/mean, parts=[];
+  for(let k=count-1,end=count;k>=0;k--){const before=k?from[k][j]:-1;if(before!==j){parts.unshift([k,end]);end=k;j=before;}}
+  // A part starts where its beats do, so a beat just before the cut isn't counted twice.
+  const beats=[], rival=new Float64Array(PACES.length);let x=0,y=0,all=0;const size=16;
+  for(const [k0,k1] of parts){
+    const at=place(k0,k1);
+    for(let k=k0;k<k1||k1===count&&(k+at/places)*period<n-1;k++){const t=(k+at/places)*period*FRAME;if(!beats.length||t-beats.at(-1)>.45*period*FRAME)beats.push(t);}
+    // Each stretch of 16 beats is asked alone where its hits are; on a grid they
+    // all say here, or the other side of the beat. Another tempo that keeps
+    // beating the grid's own, stretch after stretch, counts against it.
+    // (Halves and thirds of a beat are the rhythm, not another tempo.)
+    for(let k=k0;k+size<=k1;k+=size){
+      const start=(k+at/places)*period,i0=Math.round(start),i1=Math.min(n,Math.round(start+size*period));let m=0,own=0;for(let i=i0;i<i1;i++)m+=hits[i]/(i1-i0);
+      PACES.forEach((pace,q)=>{
+        const w=2*Math.PI*pace/period;let c=0,s=0;
+        for(let i=i0;i<i1;i++){c+=(hits[i]-m)*Math.cos(w*(i-start));s+=(hits[i]-m)*Math.sin(w*(i-start));}
+        const size=Math.hypot(c,s);
+        if(!q){x+=c;y+=s;own=size;all+=size;}else rival[q]+=Math.max(0,size-own);
+      });
+    }
+  }
+  all+=Math.max(...rival);
+  return {bpm:60/(period*FRAME),beats,agree:all?Math.hypot(x,y)/all:0,score:total,parts:parts.length};
+}
+function smooth(x,sigma){
+  const n=x.length,width=Math.ceil(3*sigma),w=[],out=new Float64Array(n);let total=0;
+  for(let j=-width;j<=width;j++){const v=Math.exp(-.5*(j/sigma)**2);w.push(v);total+=v;}
+  for(let i=0;i<n;i++){let sum=0;for(let j=-width;j<=width;j++){const q=i+j;if(q>=0&&q<n)sum+=x[q]*w[j+width];}out[i]=sum/total;}
+  return out;
+}
+// The tempos the song may keep, as frames per beat.
+// A beat repeats after one beat, after two and after a bar of four; a wrong
+// reading (two thirds of the speed, say) repeats after some of these but not all.
+// Half the speed repeats just as well, so the lean is toward dance tempos, 130.
+function gridTempos(hits){
+  const n=hits.length;let mean=0;for(const x of hits)mean+=x/n;
+  const v=hits.map(x=>x-mean), repeat=new Float64Array(490);
+  for(let lag=0;lag<repeat.length;lag++){let sum=0;for(let i=0;i+lag<n;i++)sum+=v[i]*v[i+lag];repeat[lag]=sum/(n-lag);}
+  const value=x=>{const i=Math.floor(x);return repeat[i]+(repeat[i+1]-repeat[i])*(x-i);};
+  let best=0,top=-Infinity;
+  for(let bpm=50;bpm<=220;bpm+=.25){
+    const lag=60/bpm/FRAME,s=(value(lag)+value(2*lag)+value(4*lag))*Math.exp(-.5*Math.log2(bpm/130)**2);
+    if(s>top){top=s;best=lag;}
+  }
+  if(!(top>0))return [];
+  // Over three minutes even a hundredth of a BPM shows, so the period is fitted
+  // on the whole song: once as one piece, and once as four that needn't be in
+  // step with each other, for a track that was cut in the middle of a beat.
+  const quarter=Math.ceil(n/4);
+  const fit=p=>{
+    let whole=0,apart=0;
+    for(const times of [1,2]){
+      const w=2*Math.PI*times/p;let cs=0,sn=0;
+      for(let q=0;q<4;q++){let c=0,s=0;for(let i=q*quarter;i<Math.min(n,(q+1)*quarter);i++){c+=v[i]*Math.cos(w*i);s+=v[i]*Math.sin(w*i);}cs+=c;sn+=s;apart+=Math.hypot(c,s);}
+      whole+=Math.hypot(cs,sn);
+    }
+    return [whole,apart];
+  };
+  const step=best*best*.1/n, coarse=[];for(let p=best*.985;p<=best*1.015;p+=step)coarse.push([p,fit(p)]);
+  const periods=[0,1].map(way=>{
+    let [period,most]=coarse.reduce((m,[p,f])=>f[way]>m[1]?[p,f[way]]:m,[best,-1]);const centre=period;
+    for(let q=-12;q<=12;q++){const p=centre+q*step/12,f=fit(p)[way];if(f>most){most=f;period=p;}}
+    // Producers set whole-number tempos. The fit lands a few hundredths off when
+    // the mix changes after the intro, so a whole number that fits as well wins.
+    const whole=60/Math.round(60/(period*FRAME))/FRAME;
+    return Math.abs(60/(whole*FRAME)-60/(period*FRAME))<.06*(1+way)&&fit(whole)[way]>=.97*most?whole:period;
+  });
+  return periods[0]===periods[1]?[periods[0]]:periods;
 }
 export function pulseBeats(pulse){
   const n=pulse.length;let mean=0;for(const v of pulse)mean+=v;mean/=Math.max(1,n);
@@ -383,7 +551,11 @@ export function makeAudioChart(analysis,difficulty='easy'){
   const accent=strong(.5), sharp=strong(.6), end=analysis.duration-.25;
   const window=Math.max(.04,Math.min(.07,beat*.12)), heard=beats.map(time=>!!near(time,window));
   // The beat is really there: at least three of the four beats around this one have their own attack.
-  const steady=k=>[k-2,k-1,k+1,k+2].filter(j=>heard[j]).length>=3;
+  // On a steady grid the beat is known even where nothing hits it, so a break
+  // keeps its pulse too, as long as the music itself goes on.
+  const even=analysis.duration>=30&&beats.filter((time,k)=>k&&Math.abs(time-beats[k-1]-beat)<.003).length>=beats.length-8;
+  const sounding=time=>{const i=firstFrom(events,time);return i>0&&i<events.length&&time-events[i-1].time<2*beat&&events[i].time-time<2*beat;};
+  const steady=k=>[k-2,k-1,k+1,k+2].filter(j=>heard[j]).length>=3||even&&sounding(beats[k]);
   // Every note sits on a beat, or a step of one, and on the real sound there;
   // calm bars thin out, peak bars add off-beats, so the chart rises and falls with the song.
   // A planned beat is not skipped while the beat goes on: with no clear hit on

@@ -1,10 +1,10 @@
 // The game's data for the design screens (shell.js puts it on window.VM, where each screen's script finds
 // it): the songs, your best scores and last game, settings, the online rankings, and your own songs
 // (from this phone, and on vipermix.cc the ones in your VIPERMIX library).
-import { SONGS } from './songs.js?v=efe64b43a1';
+import { SONGS } from './songs.js?v=2252b6a62a';
 import { CLASSICS, makeScoreChart } from './classics.js?v=6d7710a974';
 import { SONG_LIMIT, SONG_FADE, limitChart, syncStep } from './engine.js?v=485a892415';
-import { makeAudioChart, beatMap } from './beat-analysis.js?v=95db1b40a0';
+import { makeAudioChart, beatMap } from './beat-analysis.js?v=878ec8370f';
 import { Soundtrack } from './audio.js?v=10a134baf2';
 import * as R from './ranking.js?v=a6cad82681';
 import EN from './en.js?v=4491cb60ff';
@@ -130,7 +130,7 @@ export async function addSong(file, onProgress) {
   const channels = [];
   for (let c = 0; c < Math.min(2, buffer.numberOfChannels); c++) channels.push(buffer.getChannelData(c).slice());
   const analysis = await new Promise((resolve, reject) => {
-    const w = new Worker(new URL('./analyze-worker.js?v=c6db61a61b', import.meta.url), { type: 'module' });
+    const w = new Worker(new URL('./analyze-worker.js?v=251ebb5729', import.meta.url), { type: 'module' });
     w.onmessage = e => { if (e.data.progress != null) { preparing.progress = 5 + Math.round(e.data.progress * 90); onProgress && onProgress(preparing.progress); } if (e.data.analysis) { w.terminate(); resolve(e.data.analysis); } if (e.data.error) { w.terminate(); reject(Object.assign(new Error(e.data.error), { code: 'analysis' })); } };
     w.onerror = () => { w.terminate(); reject(Object.assign(new Error('worker'), { code: 'analysis' })); };
     w.postMessage({ channels, sampleRate: buffer.sampleRate }, channels.map(c => c.buffer));

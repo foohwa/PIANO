@@ -1,5 +1,5 @@
 // Finds the beats of a song you picked (我的歌), off the page's thread so the screen keeps moving.
-import { analyzePcm } from './beat-analysis.js?v=95db1b40a0';
+import { analyzePcm } from './beat-analysis.js?v=878ec8370f';
 self.onmessage = e => {
   try {
     const { channels, sampleRate } = e.data;
