@@ -206,12 +206,23 @@ export function steadyBeats({all,high,bass,bassSoft,kick,snare}){
   const a=levelled(all), soft=levelled(bassSoft), h=levelled(high), b=plain(bass), drum=plain(kick), clap=smooth(snare,1), deep=plain(bassSoft).map((v,i)=>v+b[i]), low=deep.map((v,i)=>v+KICK_SIDE*drum[i]), moves=deep.map((v,i)=>v+KICK_MOVE*drum[i]), hits=a.map((v,i)=>v+soft[i]+h[i]);
   let best=null;
   for(const period of gridTempos(hits)){const grid=layGrid(period,hits,low,moves,clap);if(!best||grid.score>best.score)best=grid;}
-  return best&&best.agree>=STEADY?best:null;
+  return best&&best.agree>=STEADY&&best.agree*besideTracker(all,best)>=KEEPS?best:null;
+}
+// How hard the song is hit on the grid's beats, beside the beats the tracker
+// finds by following it: far less when the tempo wanders and the grid doesn't.
+// The other side of the beat is as good, for the two may disagree on that.
+function besideTracker(all,{beats,bpm}){
+  const hit=times=>{let sum=0,count=0;for(const t of times){const i=Math.round(t/FRAME);if(i<3||i+3>=all.length)continue;let top=0;for(let j=i-3;j<=i+3;j++)top=Math.max(top,all[j]);sum+=top;count++;}return sum/Math.max(1,count);};
+  return Math.max(hit(beats),hit(beats.map(t=>t+30/bpm)))/(hit(pulseBeats(all).beats)+1e-9);
 }
 // How much of the song must sit on the grid. The 39 steady tracks measured reach
 // .69 to 1, one whose tempo drifts by a few percent .54 at most. Two songs joined
 // can land in between; the tracker does no better on those, so either will do.
 const STEADY=.62;
+// A short song can wander and still mostly agree with a grid, so that share times
+// besideTracker must reach this too. Steady songs measure .58 or more;
+// most that drift stay under .55, and the rest lose little on the grid.
+const KEEPS=.55;
 // How much a kick's short burst counts beside the rise of the bass: a little
 // when picking the side of the beat, where a plucked bass bursts as well, and
 // more when asking whether the track moved, which a held bass note must not say.
@@ -267,15 +278,20 @@ function layGrid(period,hits,low,moves,clap){
     for(let k=k0;k+size<=k1;k+=size){
       const start=(k+at/places)*period,i0=Math.round(start),i1=Math.min(n,Math.round(start+size*period));let m=0,own=0;for(let i=i0;i<i1;i++)m+=hits[i]/(i1-i0);
       PACES.forEach((pace,q)=>{
-        const w=2*Math.PI*pace/period;let c=0,s=0;
-        for(let i=i0;i<i1;i++){c+=(hits[i]-m)*Math.cos(w*(i-start));s+=(hits[i]-m)*Math.sin(w*(i-start));}
-        const size=Math.hypot(c,s);
+        const [c,s]=wave(hits,i0,i1,2*Math.PI*pace/period,start,m), size=Math.hypot(c,s);
         if(!q){x+=c;y+=s;own=size;all+=size;}else rival[q]+=Math.max(0,size-own);
       });
     }
   }
   all+=Math.max(...rival);
   return {bpm:60/(period*FRAME),beats,agree:all?Math.hypot(x,y)/all:0,score:total,parts:parts.length};
+}
+// How strongly x[from..to] swings at w radians a frame, counted from frame start.
+// The wave is turned a step at a time, which is far quicker than a cosine each.
+function wave(x,from,to,w,start,mean=0){
+  const cw=Math.cos(w),sw=Math.sin(w);let a=Math.cos(w*(from-start)),b=Math.sin(w*(from-start)),c=0,s=0;
+  for(let i=from;i<to;i++){const v=x[i]-mean;c+=v*a;s+=v*b;const next=a*cw-b*sw;b=a*sw+b*cw;a=next;}
+  return [c,s];
 }
 function smooth(x,sigma){
   const n=x.length,width=Math.ceil(3*sigma),w=[],out=new Float64Array(n);let total=0;
@@ -306,7 +322,7 @@ function gridTempos(hits){
     let whole=0,apart=0;
     for(const times of [1,2]){
       const w=2*Math.PI*times/p;let cs=0,sn=0;
-      for(let q=0;q<4;q++){let c=0,s=0;for(let i=q*quarter;i<Math.min(n,(q+1)*quarter);i++){c+=v[i]*Math.cos(w*i);s+=v[i]*Math.sin(w*i);}cs+=c;sn+=s;apart+=Math.hypot(c,s);}
+      for(let q=0;q<4;q++){const [c,s]=wave(v,q*quarter,Math.min(n,(q+1)*quarter),w,0);cs+=c;sn+=s;apart+=Math.hypot(c,s);}
       whole+=Math.hypot(cs,sn);
     }
     return [whole,apart];

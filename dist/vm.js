@@ -4,7 +4,7 @@
 import { SONGS } from './songs.js?v=2252b6a62a';
 import { CLASSICS, makeScoreChart } from './classics.js?v=6d7710a974';
 import { SONG_LIMIT, SONG_FADE, limitChart, syncStep } from './engine.js?v=485a892415';
-import { makeAudioChart, beatMap } from './beat-analysis.js?v=878ec8370f';
+import { makeAudioChart, beatMap, ANALYSIS_VERSION } from './beat-analysis.js?v=362a581234';
 import { Soundtrack } from './audio.js?v=10a134baf2';
 import * as R from './ranking.js?v=a6cad82681';
 import EN from './en.js?v=4491cb60ff';
@@ -112,6 +112,34 @@ export const mineSongs = () => mine;
 export const song = key => BUILTIN.find(s => s.id === key) || mine.find(s => s.id === key) || site.find(s => s.id === key) || BUILTIN.find(s => s.title === key || titleOf(s) === key) || mine.find(s => s.title === key) || null;
 export async function removeMine(id) { await idbDelete(id); await loadMine(); }
 
+// Finds a song's beats and notes in a worker, so the screen keeps moving.
+function analyse(buffer, onProgress) {
+  const channels = [];
+  for (let c = 0; c < Math.min(2, buffer.numberOfChannels); c++) channels.push(buffer.getChannelData(c).slice());
+  return new Promise((resolve, reject) => {
+    const w = new Worker(new URL('./analyze-worker.js?v=214f9c5c8a', import.meta.url), { type: 'module' });
+    const fail = (message, code) => { w.terminate(); reject(Object.assign(new Error(message), { code })); };
+    w.onmessage = e => { if (e.data.progress != null) onProgress && onProgress(e.data.progress); if (e.data.analysis) { w.terminate(); resolve(e.data.analysis); } if (e.data.error) fail(e.data.error, 'analysis'); };
+    w.onerror = () => fail('worker', 'analysis');
+    w.postMessage({ channels, sampleRate: buffer.sampleRate }, channels.map(c => c.buffer));
+  });
+}
+// A song saved with an older version's notes gets new ones when it is picked again.
+// If that fails, the notes it has still play.
+const refreshing = new Map();
+function refresh(s, onProgress) {
+  if (s.analysis.version === ANALYSIS_VERSION) return Promise.resolve(s);
+  if (!refreshing.has(s.id)) refreshing.set(s.id, (async () => {
+    try {
+      const analysis = await analyse(await bufferOf(s), p => onProgress && onProgress(5 + Math.round(p * 90)));
+      Object.assign(s, asMine({ id: s.id, title: s.title, analysis, bytes: s.bytes, added: s.added }, s.tone));
+      if (mine.some(m => m.id === s.id)) await idbPut({ id: s.id, title: s.title, analysis, bytes: s.bytes, added: s.added });
+    } catch {} finally { refreshing.delete(s.id); }
+    return s;
+  })());
+  return refreshing.get(s.id);
+}
+
 // Analysing a song you picked (the "正在准备音符" screen): decode, then find the beats in a worker.
 let preparing = null;
 export const preparingNow = () => preparing;
@@ -120,21 +148,14 @@ export async function addSong(file, onProgress) {
   if (file.size > 80 * 1024 * 1024) throw Object.assign(new Error('toobig'), { code: 'toobig' });
   const bytes = await file.arrayBuffer();
   const digest = await crypto.subtle.digest('SHA-256', bytes), id = 'u-' + [...new Uint8Array(digest)].slice(0, 8).map(b => b.toString(16).padStart(2, '0')).join('');
-  const known = mine.find(s => s.id === id); if (known) return known;
+  const known = mine.find(s => s.id === id); if (known) return refresh(known, onProgress);
   preparing = { title: file.name.replace(/\.[^.]+$/, '').slice(0, 60), progress: 0 };
   onProgress && onProgress(2);
   let buffer;
   try { buffer = await audio.decode(bytes.slice(0)); } catch { throw Object.assign(new Error('decode'), { code: 'decode' }); }
   if (buffer.duration < 5) throw Object.assign(new Error('short'), { code: 'short' });
   if (buffer.duration > 15 * 60) throw Object.assign(new Error('long'), { code: 'long' });
-  const channels = [];
-  for (let c = 0; c < Math.min(2, buffer.numberOfChannels); c++) channels.push(buffer.getChannelData(c).slice());
-  const analysis = await new Promise((resolve, reject) => {
-    const w = new Worker(new URL('./analyze-worker.js?v=251ebb5729', import.meta.url), { type: 'module' });
-    w.onmessage = e => { if (e.data.progress != null) { preparing.progress = 5 + Math.round(e.data.progress * 90); onProgress && onProgress(preparing.progress); } if (e.data.analysis) { w.terminate(); resolve(e.data.analysis); } if (e.data.error) { w.terminate(); reject(Object.assign(new Error(e.data.error), { code: 'analysis' })); } };
-    w.onerror = () => { w.terminate(); reject(Object.assign(new Error('worker'), { code: 'analysis' })); };
-    w.postMessage({ channels, sampleRate: buffer.sampleRate }, channels.map(c => c.buffer));
-  });
+  const analysis = await analyse(buffer, p => { preparing.progress = 5 + Math.round(p * 90); onProgress && onProgress(preparing.progress); });
   await idbPut({ id, title: preparing.title, analysis, bytes, added: Date.now() });
   await loadMine();
   preparing = null; onProgress && onProgress(100);
@@ -209,6 +230,7 @@ export async function prepare(s, diff) {
   const buffer = await bufferOf(s);
   if (s.kind === 'classical') return { buffer, bpm: s.bpm, notes: makeScoreChart(s.piece), length: s.duration + 1.5, fade: 0 };
   if (s.kind === 'vipermix') await siteChart(s);
+  if (s.kind === 'upload') await refresh(s);
   // A VIPERMIX song's audio is only its first ~3 minutes: the round ends where that audio ends, with the fade.
   const length = Math.min(s.duration, SONG_LIMIT, s.kind === 'vipermix' ? buffer.duration : Infinity);
   const fade = s.duration > SONG_LIMIT || s.duration > length + 1 ? SONG_FADE : 0, fever = feverOf(s.analysis);

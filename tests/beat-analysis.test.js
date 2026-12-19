@@ -297,7 +297,19 @@ test('a long break with a loud held off-beat bass does not move the beat',()=>{
 });
 
 test('a song that does not keep one tempo is left to the beat tracker',()=>{
-  // The same track played faster and slower by 3%, as a live band would.
+  // The same track played up to 6% faster and slower, as a live band would.
   const {samples}=danceTrack({duration:70}),drifting=Float32Array.from({length:rate*60},(_,i)=>{const t=i/rate,x=(t+.3*Math.sin(t/10*Math.PI/1.5))*rate,k=Math.max(0,Math.floor(x));return samples[k]+(samples[k+1]-samples[k])*(x-k);});
   assert.equal(steadyBeats(fluxBands([drifting],rate)),null);
+});
+
+test('a short song whose tempo wanders is followed, not laid on a grid that mostly agrees',()=>{
+  // Kicks only, each gap a little longer or shorter than the last.
+  for(const [bpm,amount,turn,duration] of [[60,.02,30,31],[60,.05,4,45],[90,.05,4,180]]){
+    const hits=[],beats=[];let t=.3,i=0;
+    while(t<duration-.4){beats.push(t);hits.push(['kick',t,.2]);t+=60/bpm*(1+amount*Math.sin(i++/turn));}
+    const name=`${bpm} BPM, ${amount*100}% over ${duration} s`, samples=drums(duration,hits);
+    assert.equal(steadyBeats(fluxBands([samples],rate)),null,name);
+    const found=analyzePcm([samples],rate).beats;
+    assert.ok(share(found,beats)>=.9,name+' beats on the kick: '+share(found,beats).toFixed(2));
+  }
 });
