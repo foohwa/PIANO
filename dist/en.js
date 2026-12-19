@@ -411,6 +411,5 @@ export default {
   "太简单": "Too easy",
   "太难": "Too hard",
   "对不上拍": "Off beat",
-  "收到，谢谢": "Got it, thanks",
   "没发出去，请再试一次": "That didn't send. Please try again.",
 };

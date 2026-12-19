@@ -2,7 +2,7 @@
 // moves between screens (sideways or upright), starts the game (play.js) and feeds every screen real data
 // through window.VM (vm.js). Ported from the prototype's own runtime in design/vipermix-prototype.html.
 import SCREENS from './screens.js?v=5fbf152593';
-import * as V from './vm.js?v=790e29d640';
+import * as V from './vm.js?v=30fe66e923';
 import { createGame } from './play.js?v=ac11baa407';
 import * as SCREEN_LOGIC from './screens-logic.js?v=051987a6f6';
 import screenClasses from './screen-classes.js?v=110509afd7';
@@ -540,7 +540,7 @@ function askNotes(id, diff) {
     try {
       await V.rateNotes(id, diff, b.dataset.answer);
       if (dlg.open) dlg.close();
-      redrawAll(); say(T('收到，谢谢'));
+      redrawAll();   // the link now reads 已反馈: that is the thank-you
     } catch {
       b.classList.remove('on');
       if (dlg.open) err.textContent = T('没发出去，请再试一次'); else say(T('没发出去，请再试一次'));   // closed while it was sending

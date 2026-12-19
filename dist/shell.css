@@ -55,15 +55,17 @@ body.playing:not(.paused) #toast{display:none}
 .ask button:focus-visible{outline:2px solid #7d7aff;outline-offset:2px}
 .ask .ask-err{color:#ff8095}
 .ask .ask-err:empty{display:none}
-.ask-skip{height:44px;border:0;background:none;font-size:14px}
+.ask .ask-skip{height:44px;border:0;background:none;font-size:14px;font-weight:600;color:#a1a1a6}
 @media (orientation:portrait) and (max-width:600px){
   .ask[open]{align-items:flex-end;padding:0}
   .ask-card{width:100%;border-width:1px 0 0;border-radius:24px 24px 0 0;padding:22px 20px calc(12px + env(safe-area-inset-bottom,0px));animation:ask-up .22s cubic-bezier(.2,.8,.2,1)}
 }
 @keyframes ask-up{from{transform:translateY(40%);opacity:0}}
 /* the link to it, and what it turns into once answered */
-.vm-notes{display:flex;align-items:center;justify-content:center;gap:5px;min-height:44px;font-size:14px;font-weight:600;color:#a1a1a6;text-decoration:none;white-space:nowrap;cursor:pointer}
-.vm-notes:hover{color:#f5f5f7}
+.vm-notes{position:relative;display:flex;align-items:center;justify-content:center;gap:5px;min-height:44px;font-size:14px;font-weight:600;color:#a1a1a6;text-decoration:none;white-space:nowrap;cursor:pointer}
+/* small phones shrink the whole screen: reach a bit further down so the link is still easy to tap */
+.vm-notes::after{content:'';position:absolute;inset:0 -4px -12px}
+@media (hover:hover){a.vm-notes:hover{color:#f5f5f7}}
 span.vm-notes{color:#30d158;cursor:default}
 @media (prefers-reduced-motion:reduce){.layer,.overlay,#toast{transition:none}.ask-card{animation:none}}
 /* Phones: the frame takes the screen's shape (shell.js fitFrame). The design's full-size boxes (the
