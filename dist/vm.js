@@ -4,7 +4,7 @@
 import { SONGS } from './songs.js?v=2252b6a62a';
 import { CLASSICS, makeScoreChart } from './classics.js?v=6d7710a974';
 import { SONG_LIMIT, SONG_FADE, limitChart, syncStep } from './engine.js?v=485a892415';
-import { makeAudioChart, beatMap, ANALYSIS_VERSION } from './beat-analysis.js?v=362a581234';
+import { makeAudioChart, beatMap, ANALYSIS_VERSION } from './beat-analysis.js?v=5dfff0c653';
 import { Soundtrack } from './audio.js?v=10a134baf2';
 import * as R from './ranking.js?v=6d07ddef86';
 import EN from './en.js?v=09630b2b2b';
@@ -117,7 +117,7 @@ function analyse(buffer, onProgress) {
   const channels = [];
   for (let c = 0; c < Math.min(2, buffer.numberOfChannels); c++) channels.push(buffer.getChannelData(c).slice());
   return new Promise((resolve, reject) => {
-    const w = new Worker(new URL('./analyze-worker.js?v=214f9c5c8a', import.meta.url), { type: 'module' });
+    const w = new Worker(new URL('./analyze-worker.js?v=801267528d', import.meta.url), { type: 'module' });
     const fail = (message, code) => { w.terminate(); reject(Object.assign(new Error(message), { code })); };
     w.onmessage = e => { if (e.data.progress != null) onProgress && onProgress(e.data.progress); if (e.data.analysis) { w.terminate(); resolve(e.data.analysis); } if (e.data.error) fail(e.data.error, 'analysis'); };
     w.onerror = () => fail('worker', 'analysis');
@@ -214,7 +214,7 @@ export function feverOf(analysis) {
 // In Fever the notes come thicker: more two-lane hits (Normal on the 1st and 3rd beat of a bar, Expert on every beat).
 export function feverDoubles(notes, fever, diff) {
   if (!fever || diff === 'chill') return notes;
-  const out = notes.slice(), busy = (lane, time) => out.some(n => n.lane === lane && (Math.abs(n.time - time) < 0.08 || (n.type === 'hold' && time >= n.time - 0.05 && time <= n.time + n.duration + 0.1)));
+  const out = notes.slice(), busy = (lane, time) => out.some(n => n.lane === lane && time > n.time - 0.18 && time < n.time + (n.duration || 0) + 0.18);
   for (let k = fever.k0; k < fever.k1; k++) {
     if (diff === 'normal' && (k - fever.k0) % 2) continue;
     const time = fever.beats[k], first = out.find(n => n.type === 'tap' && Math.abs(n.time - time) < 0.06);
@@ -246,15 +246,16 @@ export function setSetting(key, value) { settings[key] = value; store.set('vm2-s
 export function setLang(l) { lang = l === 'en' ? 'en' : 'zh'; store.set('vm2-lang', lang); document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN'; }
 export const getLang = () => lang;
 
-const bests = store.get('vm2-best', {});
+// Bests start again with each season, like the rankings: the notes are not the same ones. Older bests stay saved.
+const BESTS = 'vm2-best-s3', bests = store.get(BESTS, {});
 export const best = (id, diff) => bests[id + '|' + diff] || null;
-export function saveBest(id, diff, r) { const k = id + '|' + diff; if (!bests[k] || r.score > bests[k].score) { bests[k] = { score: r.score, rank: r.rank, acc: r.accuracy, combo: r.maxCombo, at: Date.now() }; store.set('vm2-best', bests); return true; } return false; }
+export function saveBest(id, diff, r) { const k = id + '|' + diff; if (!bests[k] || r.score > bests[k].score) { bests[k] = { score: r.score, rank: r.rank, acc: r.accuracy, combo: r.maxCombo, at: Date.now() }; store.set(BESTS, bests); return true; } return false; }
 export const bestRank = id => { let top = null; for (const d of [...LEVELS, 'challenge']) { const b = best(id, d); if (b && (!top || 'SABCD'.indexOf(b.rank) < 'SABCD'.indexOf(top))) top = b.rank; } return top; };
 export const last = () => { const l = store.get('vm2-last', null), s = l && song(l.id); return s ? { song: s, diff: levelsOf(s).includes(l.diff) ? l.diff : levelsOf(s)[0] } : null; };
 export const setLast = (id, diff) => store.set('vm2-last', { id, diff });
 
-// ---------------------------------------------------------------- rankings (season 2: the design's scoring)
-export const SEASON = 2;
+// ---------------------------------------------------------------- rankings (season 2: the design's scoring; season 3: notes with rests, build-ups and drops)
+export const SEASON = 3;
 export async function loadMe() {
   if (!ON_SITE) return R.me();
   return R.fetchMe();

@@ -313,3 +313,87 @@ test('a short song whose tempo wanders is followed, not laid on a grid that most
     assert.ok(share(found,beats)>=.9,name+' beats on the kick: '+share(found,beats).toFixed(2));
   }
 });
+
+// 120 BPM: 8 loud bars, 12 quiet bars, then the song comes back hard at 40 s.
+function dropSong(quiet=(k,beat)=>[{time:k*beat,strength:.15,band:1,sustain:.1}]){
+  const beat=.5, beats=Array.from({length:128},(_,k)=>k*beat), events=[];
+  beats.forEach((time,k)=>{
+    if(k>=32&&k<80){events.push(...quiet(k,beat));return;}
+    events.push({time,strength:1,band:0,sustain:.1},{time:time+beat/2,strength:.7,band:2,sustain:.1});
+  });
+  return {version:ANALYSIS_VERSION,bpm:120,tempo:120,beats,events:events.sort((a,b)=>a.time-b.time),duration:64};
+}
+const longestRest=chart=>{const times=[...new Set(chart.map(n=>n.time))];return Math.max(...times.slice(1).map((t,i)=>t-times[i]));};
+
+test('a drop is built up to, held back for a breath, then bursts',()=>{
+  const song=dropSong(), map=beatMap(song);
+  assert.deepEqual(map.drops,[80]);
+  assert.deepEqual([64,68,72,76,80,84].map(k=>[map.build[k],map.burst[k]]),[[0,-1],[1,-1],[2,-1],[3,-1],[-1,0],[-1,1]]);
+  for(const difficulty of ['easy','normal','hard']){
+    const chart=makeAudioChart(song,difficulty), moments=(from,to)=>new Set(chart.filter(n=>n.time>=from-.01&&n.time<to-.01).map(n=>n.time)).size;
+    assertPlayable(chart,song,difficulty);
+    assert.equal(moments(difficulty==='hard'?39.5:39,40),0,difficulty+' breath before the drop');
+    assert.equal(moments(40,40.02),1,difficulty+' a note right on the drop');
+    assert.ok(moments(36,39)/3>moments(32,34)/2,difficulty+' the build-up gets busier');
+    assert.ok(moments(40,42)/2>=2*moments(20,32)/12,difficulty+' the drop is at least twice as busy as the quiet part');
+    const both=chart.filter(n=>n.time>=40&&n.time<42&&chart.some(m=>m!==n&&m.time===n.time)).map(n=>n.time);
+    assert.deepEqual([...new Set(both)],difficulty==='easy'?[]:difficulty==='normal'?[40,41]:[40,40.5,41,41.5],difficulty+' two lanes on the drop');
+  }
+});
+
+test('quiet parts have real rests, never longer than about three seconds',()=>{
+  const song=dropSong();
+  for(const difficulty of ['easy','normal','hard']){
+    const chart=makeAudioChart(song,difficulty), quiet=chart.filter(n=>n.time>=16&&n.time<=32.01);
+    assert.ok(longestRest(quiet)>=2,difficulty+' rest in the quiet part: '+longestRest(quiet));
+    assert.ok(longestRest(chart)<=3.2,difficulty+' longest rest: '+longestRest(chart));
+  }
+  // No steady grid, and every quiet sound a little late: the notes follow those sounds instead of stopping.
+  const loose=dropSong((k,beat)=>[{time:k*beat+.1,strength:.15,band:1,sustain:.1}]);
+  loose.beats=loose.beats.map((time,k)=>time+(k%2?.004:0));
+  for(const difficulty of ['easy','normal','hard']){
+    const chart=makeAudioChart(loose,difficulty);assertPlayable(chart,loose,difficulty);
+    assert.ok(longestRest(chart)<=3.25,difficulty+' no long hole: '+longestRest(chart));
+  }
+});
+
+test('one odd bar does not flip a section, and a song with no drop keeps its own levels',()=>{
+  const song=dropSong((k,beat)=>[{time:k*beat,strength:k>=44&&k<48?.9:.15,band:1,sustain:.1}]);
+  assert.ok(beatMap(song).levels.slice(36,60).every(level=>level===0));
+  const flat={...song,events:song.beats.map((time,k)=>({time,strength:k>=32&&k<40?.2:1,band:0,sustain:.1})).filter((e,k)=>k<64),beats:song.beats.slice(0,44),duration:22};
+  assert.deepEqual(beatMap(flat).drops,[]);
+});
+
+test('the drop always has its note, also in a fast song and when the hit comes a little early',()=>{
+  for(const beat of [.5,.4,.375])for(const early of [0,.03,.06]){
+    const song=dropSong(), at=time=>time/.5*beat;
+    Object.assign(song,{bpm:Math.round(60/beat),tempo:60/beat,duration:at(64),beats:song.beats.map(at)});
+    song.events=song.events.map(e=>({...e,time:at(e.time)-(e.time>=40&&Number.isInteger(e.time*2)?early:0)}));
+    assert.deepEqual(beatMap(song).drops,[80]);
+    for(const difficulty of ['easy','normal','hard']){
+      const chart=makeAudioChart(song,difficulty), drop=song.beats[80], name=`${difficulty}, beat ${beat}, ${early} early`;
+      assertPlayable(chart,song,difficulty);
+      const on=k=>chart.some(n=>n.time>song.beats[k]-early-.02&&n.time<song.beats[k]+.02);
+      assert.ok(on(80),name+': a note on the drop');
+      if(difficulty!=='easy')assert.ok([81,82,83].every(on),name+': a note on every beat of its first bar');
+      assert.ok(!chart.some(n=>n.time>drop-early-beat*.9&&n.time<drop-early-.02),name+': nothing in the beat before it');
+    }
+  }
+});
+
+test('a drop with no clear hit on its first beat, in a song that is not steady, still has its note',()=>{
+  const song=dropSong();song.beats=song.beats.map((time,k)=>time+(k%2?.004:0));
+  song.events=song.events.filter(e=>Math.abs(e.time-40)>.1&&Math.abs(e.time-39.5)>.1&&Math.abs(e.time-39)>.1);
+  // The bass still marks the first beat of the bar, though it is missing on the drop.
+  song.events=song.events.map(e=>e.band===0&&e.time%2?{...e,strength:.8}:e);
+  assert.deepEqual(beatMap(song).drops,[80]);
+  for(const difficulty of ['easy','normal','hard'])assert.ok(makeAudioChart(song,difficulty).some(n=>Math.abs(n.time-40)<=.13),difficulty);
+});
+
+test('a song that starts in the middle of a bar does not get a drop out of its first full bar',()=>{
+  // One beat, then a first full bar a little softer than the next, as intros often are.
+  const beat=.5, beats=Array.from({length:129},(_,k)=>k*beat), loud=k=>k<33||k>=81;
+  const events=beats.flatMap((time,k)=>loud(k)?[{time,strength:k>0&&k<5?.85:1,band:k%4===1?0:2,sustain:.1}]:[{time,strength:.15,band:1,sustain:.1}]);
+  const map=beatMap({version:ANALYSIS_VERSION,bpm:120,tempo:120,beats,events,duration:64.5});
+  assert.equal(map.downbeat,1);assert.deepEqual(map.drops,[81]);
+});

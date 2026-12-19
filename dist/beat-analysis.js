@@ -551,17 +551,69 @@ export function beatMap(analysis){
   const sorted=[...totals.values()].map(bar=>bar.sum/bar.count).sort((a,b)=>a-b), q=p=>sorted[Math.floor(p*(sorted.length-1))]??0;
   // Compared with the song's own quiet and loud ends, so a long verse stays calm and a long chorus stays a peak.
   const floor=q(.1), roof=q(.9), calm=floor+(roof-floor)*.35, peak=floor+(roof-floor)*.68, even=roof-floor<q(.5)*.25;
-  const levels=beats.map((_,k)=>{const bar=totals.get(barOf(k)),v=bar.sum/bar.count;return even?1:v<=calm?0:v>=peak?2:1;});
-  return {bpm,beat,beats,levels,downbeat};
+  const raw=[...totals.keys()].map(b=>{const bar=totals.get(b),v=bar.sum/bar.count;return even?1:v<=calm?0:v>=peak?2:1;});
+  return {bpm,beat,beats,downbeat,...songShape(beats,events,barOf,raw,even)};
+}
+
+// The song's shape on top of those levels. One odd bar no longer flips a
+// section, and the drops are found: the bar where the song comes back hard
+// after something quieter. Per beat: its level, the step of the build-up it is
+// in (0 to 3, the last bar before a drop is 3) and the bar of the burst after
+// the drop (0 or 1), else -1. `rests` are the beats a calm phrase ends on.
+function songShape(beats,events,barOf,raw,even){
+  const first=barOf(0), count=raw.length, hit=new Array(count).fill(0), low=new Array(count).fill(0);
+  let k=0;
+  for(const e of events){
+    while(k+1<beats.length&&beats[k+1]<=e.time+.03)k++;
+    hit[barOf(k)-first]+=e.strength;if(e.band===0)low[barOf(k)-first]+=e.strength;
+  }
+  // Per beat heard, so a song that starts in the middle of a bar does not seem to start quietly.
+  const size=new Array(count).fill(0);beats.forEach((_,j)=>{size[barOf(j)-first]++;});
+  for(let i=0;i<count;i++){hit[i]/=size[i]||1;low[i]/=size[i]||1;}
+  const rel=x=>{const top=[...x].sort((a,b)=>a-b)[Math.floor(.9*(count-1))]||1;return x.map(v=>v/top);};
+  const mean=(x,from,to)=>{let sum=0;for(let i=from;i<to;i++)sum+=x[i];return sum/Math.max(1,to-from);};
+  const all=rel(hit), bass=rel(low), power=all.map((v,i)=>.7*v+.3*bass[i]);
+  const found=[];
+  if(!even)for(let i=2;i<=count-4;i++){
+    const before=mean(power,Math.max(0,i-4),i), after=mean(power,i,i+4), jump=power[i]-power[i-1];
+    if(after>.6&&after-before>.25&&jump>.12)found.push({i,score:after-before+jump});
+  }
+  const drops=[];
+  for(const {i} of found.sort((a,b)=>b.score-a.score||a.i-b.i))if(drops.every(d=>Math.abs(d-i)>=8))drops.push(i);
+  drops.sort((a,b)=>a-b);
+  let level=raw.slice();
+  const middle=(a,b,c)=>Math.max(Math.min(a,b),Math.min(Math.max(a,b),c));
+  // With no drop there are no sections to steady: the song keeps its own levels.
+  if(drops.length)for(let pass=0;pass<2;pass++)level=level.map((v,i)=>i===0||i===count-1||drops.includes(i)||drops.includes(i+1)?v:middle(level[i-1],v,level[i+1]));
+  const build=new Array(count).fill(-1), burst=new Array(count).fill(-1);
+  drops.forEach((d,n)=>{
+    for(let i=d;i<Math.min(count,d+4);i++)level[i]=2;
+    burst[d]=0;burst[d+1]=1;
+    for(let i=d-1;i>=Math.max(1,d-4,n?drops[n-1]+4:0)&&(i>=d-2||level[i]<2);i--){build[i]=3-(d-1-i);level[i]=Math.min(level[i],1);}
+  });
+  const rests=[], beatOf=new Map();beats.forEach((_,j)=>{const b=barOf(j)-first;if(!beatOf.has(b))beatOf.set(b,j);});
+  for(let i=0;i<count;){
+    if(level[i]||build[i]>=0){i++;continue;}
+    let j=i;while(j<count&&!level[j]&&build[j]<0)j++;
+    if(j-i>=3)for(let b=i+4;b<=j+1;b+=4){const end=Math.min(b,j);if(end<count)rests.push(beatOf.get(end));}
+    i=j;
+  }
+  const perBeat=x=>beats.map((_,j)=>x[barOf(j)-first]);
+  return {levels:perBeat(level),build:perBeat(build),burst:perBeat(burst),drops:drops.map(d=>beatOf.get(d)),rests};
 }
 
 // How each difficulty fills a beat at each level: [play every n-th beat, notes per beat].
 // Easy doubles the spacing when the beats come faster than it allows, so it keeps a steady pulse.
-const PLAN={easy:[[4,1],[2,1],[1,1]],normal:[[2,1],[1,1],[1,2]],hard:[[1,2],[1,4],[1,4]]};
+const PLAN={easy:[[4,1],[2,1],[1,1]],normal:[[2,1],[1,1],[1,2]],hard:[[1,1],[1,4],[1,4]]};
+// The four bars before a drop get busier bar by bar, then stop for a breath (in beats) right before it.
+const BUILD={easy:[[4,1],[2,1],[2,1],[1,1]],normal:[[2,1],[1,1],[1,1],[1,2]],hard:[[1,1],[1,2],[1,2],[1,4]]};
+const BREATH={easy:2,normal:2,hard:1};
+// A calm phrase ends in a rest of this many beats, and nobody waits longer than REST seconds for a note.
+const PAUSE={easy:8,normal:6,hard:5}, REST=3;
 const GAP={easy:.45,normal:.2,hard:.1};
 
 export function makeAudioChart(analysis,difficulty='easy'){
-  const map=beatMap(analysis), {beat,beats,levels,downbeat}=map, events=analysis.events||[], near=nearFinder(events);
+  const map=beatMap(analysis), {beat,beats,levels,downbeat,build,burst,drops,rests}=map, events=analysis.events||[], near=nearFinder(events);
   const plan=PLAN[difficulty]||PLAN.easy, gap=GAP[difficulty]||GAP.easy, easy=difficulty==='easy', hard=difficulty==='hard';
   const strengths=events.map(e=>e.strength).sort((a,b)=>a-b), strong=p=>strengths[Math.floor(p*(strengths.length-1))]??0;
   const accent=strong(.5), sharp=strong(.6), end=analysis.duration-.25;
@@ -578,27 +630,59 @@ export function makeAudioChart(analysis,difficulty='easy'){
   // it, the note goes right on the beat, so the taps keep the song's pulse.
   const picked=[];
   beats.forEach((time,k)=>{
-    const level=levels[k], [plain,steps]=plan[level], bar=((k-downbeat)%4+4)%4, every=easy&&plain*beat<gap?2*plain:plain;
+    const level=levels[k], rising=build[k], hot=burst[k], [plain,steps]=rising>=0?BUILD[difficulty in BUILD?difficulty:'easy'][rising]:plan[level];
+    // Even Easy gets every beat in the first bar of a drop, unless the song is too fast for it.
+    const bar=((k-downbeat)%4+4)%4, rush=easy&&hot===0&&beat>=.36, every=easy&&!rush&&plain*beat<gap?2*plain:plain;
     if(((k-downbeat)%every+every)%every)return;
+    // The breath before a drop stays empty, unless the wait would get too long; then only the beat itself plays.
+    const drop=drops.find(d=>d>k&&d-k<=(BREATH[difficulty]||BREATH.easy)), hush=drop!==undefined;
+    if(hush&&picked.length&&beats[drop]-picked.at(-1).event.time<=REST)return;
     const span=(beats[k+1]??time+beat)-time;
-    for(let step=0;step<steps;step++){
+    for(let step=0;step<(hush?1:steps);step++){
       const slot=time+span*step/steps, onBeat=step===0;
       let event=near(slot,onBeat?Math.max(.04,Math.min(.07,beat*.12)):Math.min(.05,span/steps*.3));
       if(!event&&onBeat&&steady(k))event={time:slot,strength:0,band:1,sustain:0};
+      // The drop itself always has its note: on the nearest sound, or else right on the beat.
+      if(!event&&onBeat&&hot===0&&bar===0)event=near(slot,beat*.25)||{time:slot,strength:0,band:1,sustain:0};
+      // A build-up, and Hard's drop, keep their half-beats going where no single sound marks them.
+      if(!event&&step*2===steps&&(rising>=0||hard&&hot>=0)&&even&&sounding(slot))event={time:slot,strength:0,band:1,sustain:0};
       if(!event||event.time<.04||event.time>end)continue;
       if(steps===4&&step%2&&event.strength<(hard&&level===2?accent:sharp))continue;
       // Between the beats, Normal only takes the strong hits.
-      if(!hard&&!onBeat&&event.strength<sharp)continue;
+      if(!hard&&!onBeat&&event.strength<sharp&&rising<0&&hot!==0)continue;
+      // A half-beat that leaves no room for the next beat gives way to it.
+      if(!hard&&!onBeat&&beats[k+1]!==undefined&&(near(beats[k+1],window)?.time??beats[k+1])-event.time<gap)continue;
       const last=picked.at(-1);
-      if(last&&(event===last.event||event.time-last.event.time<gap))continue;
-      picked.push({event,k,bar,level,onBeat});
+      if(last&&(event===last.event||event.time-last.event.time<(rush?.34:gap)))continue;
+      picked.push({event,k,bar,level,onBeat,hot});
     }
   });
+  // Rests: the notes at the end of each calm phrase are left out.
+  const clear=(k,span)=>{
+    const at=beats[k], j=picked.findIndex(note=>note.event.time>=at-window-.001);
+    if(j<1||picked[j].event.time-at>beat)return;
+    let i=j;while(i>1&&picked[i-1].event.time>=at-span*beat-.05&&picked[j].event.time-picked[i-2].event.time<=REST)i--;
+    picked.splice(i,j-i);
+  };
+  for(const k of rests)clear(k,(PAUSE[difficulty]||PAUSE.easy));
+  // Where the plan left a longer hole while the music goes on, the beat itself fills it in.
+  for(let i=1;i<picked.length;i++){
+    const from=picked[i-1], to=picked[i].event.time;
+    if(to-from.event.time<=REST+.2)continue;
+    let best=null;
+    for(let k=from.k+1;k<beats.length&&beats[k]-from.event.time<=REST&&to-beats[k]>=.6;k++){
+      const event=near(beats[k],Math.max(window,beat*.25))||(even&&sounding(beats[k])?{time:beats[k],strength:0,band:1,sustain:0}:null), bar=((k-downbeat)%4+4)%4;
+      if(event&&event.time-from.event.time>=.6&&(!best||bar%2===0||best.bar%2))best={event,k,bar,level:levels[k],onBeat:true,hot:burst[k]};
+    }
+    if(best)picked.splice(i,0,best);
+  }
   // Big hits get a second lane: the first downbeat of a peak, then downbeats
   // while the peak lasts. Hard also doubles strong bass on beat 3 of a peak,
   // and loud downbeats in the groove.
   picked.forEach(note=>{
-    const {event,k,bar,level,onBeat}=note;
+    const {event,k,bar,level,onBeat,hot}=note;
+    // The drop itself: two lanes on every beat of its first bar on Hard, on 1 and 3 on Normal, then easing off.
+    if(!easy&&hot>=0&&onBeat&&event.strength>0&&(hot===0?hard||bar%2===0:bar===0||hard&&bar===2)){note.chord=true;return;}
     if(easy||level<(hard?1:2)||!onBeat||event.strength<accent)return;
     const drop=levels[Math.max(0,k-4)]<2, barIndex=Math.floor((k-downbeat)/4);
     note.chord=level<2?bar===0&&event.strength>=sharp:bar===0&&(drop||hard||barIndex%2===0)||hard&&bar===2&&event.band===0;
