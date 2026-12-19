@@ -1,10 +1,10 @@
 // VIPERMIX: the design prototype's screens (screens.js) as the game's pages. This file mounts a screen,
 // moves between screens (sideways or upright), starts the game (play.js) and feeds every screen real data
 // through window.VM (vm.js). Ported from the prototype's own runtime in design/vipermix-prototype.html.
-import SCREENS from './screens.js?v=3352ac0daf';
-import * as V from './vm.js?v=80f5786599';
+import SCREENS from './screens.js?v=5fbf152593';
+import * as V from './vm.js?v=30fe66e923';
 import { createGame } from './play.js?v=ac11baa407';
-import * as SCREEN_LOGIC from './screens-logic.js?v=f79f292fae';
+import * as SCREEN_LOGIC from './screens-logic.js?v=051987a6f6';
 import screenClasses from './screen-classes.js?v=110509afd7';
 
 const T = V.T;
@@ -463,6 +463,7 @@ rootEl.addEventListener('click', e => {
   show(file, ds.song ? { song: ds.song } : null, {});
 });
 window.addEventListener('popstate', () => {
+  const ask = document.querySelector('dialog.ask'); if (ask) ask.close();
   const h = location.hash.slice(1);
   if (h === 'play') { if (!Game.active) show('Main.dc.html', null, { fromPop: true }); return; }
   if (Game.active) Game.stop();
@@ -523,13 +524,44 @@ const toast = document.getElementById('toast');
 let toastTimer = 0;
 function say(text, ms = 2600, up = false) { clearTimeout(toastTimer); if (text) toast.classList.toggle('up', up); if (!text) { toast.style.opacity = '0'; return; } toast.textContent = text; toast.style.opacity = '1'; toastTimer = setTimeout(() => { toast.style.opacity = '0'; }, ms); }
 
+// ---------------------------------------------------------------- "how were the notes?" (results screens)
+function askNotes(id, diff) {
+  if (document.querySelector('.ask') || V.notesRated(id, diff)) return;
+  const dlg = document.createElement('dialog');
+  dlg.className = 'ask'; dlg.setAttribute('aria-labelledby', 'ask-title'); dlg.setAttribute('aria-describedby', 'ask-note');
+  dlg.innerHTML = `<div class="ask-card"><h2 id="ask-title">${T('这首歌的音符怎么样？')}</h2><p id="ask-note">${T('只影响游戏音符，不影响歌曲评价')}</p>
+    <div class="ask-row">${[['easy', '太简单'], ['hard', '太难'], ['off', '对不上拍']].map(([k, zh]) => `<button type="button" data-answer="${k}">${T(zh)}</button>`).join('')}</div>
+    <p class="ask-err" role="alert"></p><button type="button" class="ask-skip">${T('取消')}</button></div>`;
+  const err = dlg.querySelector('.ask-err'), answers = [...dlg.querySelectorAll('[data-answer]')];
+  let sending = false;
+  const send = async b => {
+    if (sending) return;
+    sending = true; err.textContent = ''; answers.forEach(x => { x.disabled = true; }); b.classList.add('on');
+    try {
+      await V.rateNotes(id, diff, b.dataset.answer);
+      if (dlg.open) dlg.close();
+      redrawAll();   // the link now reads 已反馈: that is the thank-you
+    } catch {
+      b.classList.remove('on');
+      if (dlg.open) err.textContent = T('没发出去，请再试一次'); else say(T('没发出去，请再试一次'));   // closed while it was sending
+    }
+    sending = false; answers.forEach(x => { x.disabled = false; });
+  };
+  dlg.addEventListener('click', e => {
+    const b = e.target.closest('[data-answer]');
+    if (b) send(b); else if (e.target === dlg || e.target.closest('.ask-skip')) dlg.close();
+  });
+  dlg.addEventListener('close', () => dlg.remove());
+  document.body.appendChild(dlg); dlg.showModal();
+}
+
 // ---------------------------------------------------------------- window.VM: what the screens' scripts use
 const VM = window.VM = Object.assign({}, V, {
   TOUCH, screens: SCREEN_LOGIC, go: (name, props) => show(name, props || null, {}), redraw: redrawAll, say,
   back: () => { if (navStack.length > 1) { navStack.pop(); const prev = navStack[navStack.length - 1]; show(prev.name, prev.props, { fromBack: true }); } else show('Main.dc.html'); },
   play: (o, portrait) => startGame(o, portrait == null ? gamePortraitFor(cur) : portrait),
   setPauseDiff: d => { pauseDiff = d; }, game: () => Game, current: () => cur,
-  wantPortrait, actions: { leave: leaveGame }, lastResult: null,
+  wantPortrait, actions: { leave: leaveGame, rateNotes: ds => askNotes(ds.song, ds.diff) }, lastResult: null,
   // Your own song: pick a file, then the "正在准备音符" screen while it's analysed.
   pickSong() {
     const input = document.createElement('input'); input.type = 'file'; input.accept = 'audio/*,.mp3,.m4a,.wav,.ogg,.flac,.aac';

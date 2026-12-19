@@ -49,6 +49,12 @@ export const submitPlay = play => call('plays', {
   body: JSON.stringify(play),
 });
 
+// How the notes felt ('easy' / 'hard' / 'off'): members and guests, once per song and level.
+export const sendNotes = (song, difficulty, answer) => call('feedback', {
+  method: 'POST',
+  body: JSON.stringify({ song, difficulty, answer }),
+});
+
 // "3 min ago", "yesterday"…
 export function ago(when, lang) {
   const s = Math.max(1, Math.round((Date.now() - when) / 1000)), zh = lang === 'zh';

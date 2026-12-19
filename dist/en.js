@@ -404,4 +404,12 @@ export default {
   "正在载入": "Loading",
   "取消": "Cancel",
   "轻点屏幕开始": "Tap to start",
+  "音符有问题？": "Notes feel off?",
+  "已反馈": "Feedback sent",
+  "这首歌的音符怎么样？": "How were the notes in this song?",
+  "只影响游戏音符，不影响歌曲评价": "Only about the game's notes. It doesn't rate the song.",
+  "太简单": "Too easy",
+  "太难": "Too hard",
+  "对不上拍": "Off beat",
+  "没发出去，请再试一次": "That didn't send. Please try again.",
 };

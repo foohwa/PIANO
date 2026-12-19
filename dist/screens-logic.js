@@ -384,6 +384,11 @@ const GRADS = {
   D: ['linear-gradient(180deg, #ff8aa0 0%, #ff375f 100%)', 'rgba(255,55,95,0.35)'],
 };
 const scoreParts = n => { const s7 = String(Math.max(0, Math.round(n))).padStart(7, '0'), lead = (s7.match(/^0*/) || [''])[0].slice(0, 6); return { scoreLead: lead, scoreRest: s7.slice(lead.length) }; };
+// The small "how were the notes?" link under a finished or failed game (shell.js opens the sheet).
+const notesLink = r => {
+  const V = VM(), can = !!r.id && V.canRateNotes(V.song(r.id)), sent = can && V.notesRated(r.id, r.diff);
+  return { askNotes: can && !sent, notesSent: sent, changeRight: can ? '50%' : '20px', songId: r.id || r.song, diff: r.diff };
+};
 export function results(c) {
   const V = VM(), r = Object.assign({ id: '', song: '', diff: 'normal', rank: 'D', score: 0, pb: 0, accuracy: 0, maxCombo: 0, perfect: 0, great: 0, good: 0, miss: 0 }, c.props.result || {});
   V.lastResult = r;
@@ -416,7 +421,7 @@ export function results(c) {
     delta: '+' + V.fmt(Math.max(0, r.score - r.pb)), pb: V.pad7(r.pb),
     accuracy: (Math.round(r.accuracy * 10) / 10).toFixed(1) + '%', maxCombo: r.maxCombo,
     greatMin: r.great > 0 ? '4px' : '0px', goodMin: r.good > 0 ? '4px' : '0px', missMin: r.miss > 0 ? '4px' : '0px',
-    perfect: r.perfect, great: r.great, good: r.good, miss: r.miss,
+    perfect: r.perfect, great: r.great, good: r.good, miss: r.miss, ...notesLink(r),
   };
 }
 export function resultsFailed(c) {
@@ -424,7 +429,7 @@ export function resultsFailed(c) {
   const s = Math.max(0, Math.round(r.survived));
   return { song: r.song, diffLabel: t(V.LABEL[r.diff] || r.diff), ...scoreParts(r.score), survived: String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'),
     pct: Math.max(1, Math.min(100, Math.round(r.survived / Math.max(1, r.total) * 100))) + '%', accuracy: (Math.round(r.accuracy * 10) / 10).toFixed(1) + '%',
-    maxCombo: r.maxCombo, perfect: r.perfect, great: r.great, good: r.good, miss: r.miss };
+    maxCombo: r.maxCombo, perfect: r.perfect, great: r.great, good: r.good, miss: r.miss, ...notesLink(r) };
 }
 
 // ---------------------------------------------------------------- 暂停 / 设置 / 同步测试 / 按键
