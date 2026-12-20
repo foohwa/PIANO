@@ -121,3 +121,21 @@ test('"how were the notes?": the link shows once per song and level, never for a
   } finally { globalThis.window = before; }
   for (const n of ['Results', 'PortraitResults', 'ResultsFailed', 'PortraitResultsFailed']) assert.match(SCREENS.screens[n + '.dc.html'].markup, /data-action="rateNotes"/, n);
 });
+
+test('排行榜 has 本周 and 全部 only: no season tab', () => {
+  const before = globalThis.window;
+  globalThis.window = { innerWidth: 852, innerHeight: 393, VM: { ...V, songsBoard: () => ({}) } };
+  try { assert.deepEqual(LOGIC.leaderboard({ props: {}, state: { board: 'song' }, setState() {} }).periods.map(p => p.label), ['本周', '全部'].map(x => V.T(x))); }
+  finally { globalThis.window = before; }
+});
+
+test('bests from before the new notes still count, and the higher score wins', async () => {
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const saved = { 'vm2-best': { 'mohicans|normal': { score: 500, rank: 'A' }, 'awan-nano|normal': { score: 900, rank: 'S' }, 'abcdefu|chill': { score: 100, rank: 'C' } },
+    'vm2-best-s3': { 'mohicans|normal': { score: 700, rank: 'S' }, 'awan-nano|normal': { score: 800, rank: 'A' } } };
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: k => (saved[k] ? JSON.stringify(saved[k]) : null), setItem() {}, removeItem() {} } });
+  try {
+    const fresh = await import('../dist/vm.js?both-seasons');
+    assert.deepEqual([fresh.best('mohicans', 'normal'), fresh.best('awan-nano', 'normal'), fresh.best('abcdefu', 'chill')].map(b => b && b.score), [700, 900, 100]);
+  } finally { if (before) Object.defineProperty(globalThis, 'localStorage', before); else delete globalThis.localStorage; }
+});

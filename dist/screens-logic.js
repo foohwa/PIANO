@@ -201,7 +201,7 @@ export function leaderboard(c) {
   const ctxLocal = ctxKey ? V.song(ctxKey) : null;
   const ctx = ctxLocal || st.ctxMeta || null;
   const board = st.board || (ctx ? 'track' : (P.board || 'song'));
-  const period = st.period || 'week', season = period === 's1' ? 1 : V.SEASON, span = period === 'week' ? 'week' : 'all';
+  const period = st.period || 'week', season = V.SEASON, span = period === 'week' ? 'week' : 'all';
   const levels = ctxLocal ? V.levelsOf(ctxLocal) : V.LEVELS;
   let diff = st.diff || (board === 'track' ? (P.songDiff || 'normal') : 'normal');
   if (board === 'track' && !levels.includes(diff)) diff = levels[levels.length - 1];
@@ -323,7 +323,7 @@ export function leaderboard(c) {
       const d = V.diffOf(b.difficulty), title = s ? V.titleOf(s) : (b.title || b.song);
       const cover = safeCover((s && s.kind === 'vipermix' ? s.cover : null) || b.cover);
       const hasCover = !!cover;
-      const mine = s && season === V.SEASON ? V.best(s.id, d) : null, gap = mine ? mine.score - b.score : null, ahead = gap != null && gap > 0;
+      const mine = s ? V.best(s.id, d) : null, gap = mine ? mine.score - b.score : null, ahead = gap != null && gap > 0;
       const canChase = !!s && V.ranked(s);
       return {
         song: title, id: s ? s.id : b.song, bpm: (s && s.bpm) || 120, diff: d, diffLabel: t(V.LABEL[d]), diffColor: V.COLOR[d],
@@ -361,7 +361,7 @@ export function leaderboard(c) {
     boards: bdefs.map(b => ({ label: b.label, sub: b.sub, border: b.id === board ? on.b : off.b, bg: b.id === board ? on.bg : off.bg, pressed: b.id === board ? 'true' : 'false', pick: () => c.setState({ board: b.id, player: '' }) })),
     showDiff: board === 'diff' || board === 'track', showPeriod: board !== 'track',
     diffs: levels.map(d => Object.assign({ label: t(V.LABEL[d]), pick: () => c.setState({ diff: d, player: '' }) }, seg(d, diff))),
-    periods: [['week', '本周'], ['all', '全部'], ['s1', '第 1 季']].map(p => Object.assign({ label: t(p[1]), pick: () => c.setState({ period: p[0], player: '' }) }, seg(p[0], period))),
+    periods: [['week', '本周'], ['all', '全部']].map(p => Object.assign({ label: t(p[1]), pick: () => c.setState({ period: p[0], player: '' }) }, seg(p[0], period))),
     showNone: !rows.length, noneText, // English tabs need two rows, unless the screen is a wide one (a tablet)
     listTop: board === 'diff' && V.getLang() === 'en' && 720 * window.innerWidth / window.innerHeight < 480 ? '356px' : '314px',
     desc, rows, me, showMe, ctx: { song: ctx ? ctx.id : '', bpm: (ctxLocal && ctxLocal.bpm) || '', diff },

@@ -7,7 +7,7 @@ import { SONG_LIMIT, SONG_FADE, limitChart, syncStep } from './engine.js?v=485a8
 import { makeAudioChart, beatMap, ANALYSIS_VERSION } from './beat-analysis.js?v=5dfff0c653';
 import { Soundtrack } from './audio.js?v=10a134baf2';
 import * as R from './ranking.js?v=6d07ddef86';
-import EN from './en.js?v=09630b2b2b';
+import EN from './en.js?v=e21abefbea';
 import { loadMemberSongs, loadChart } from './member-songs.js?v=44df8e9811';
 
 const store = {
@@ -246,15 +246,16 @@ export function setSetting(key, value) { settings[key] = value; store.set('vm2-s
 export function setLang(l) { lang = l === 'en' ? 'en' : 'zh'; store.set('vm2-lang', lang); document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN'; }
 export const getLang = () => lang;
 
-// Bests start again with each season, like the rankings: the notes are not the same ones. Older bests stay saved.
+// Seasons 2 and 3 are one ranking, so bests from before the new notes ('vm2-best') count too: the higher one wins.
 const BESTS = 'vm2-best-s3', bests = store.get(BESTS, {});
+for (const [k, b] of Object.entries(store.get('vm2-best', {}))) if (b && b.score > 0 && !(bests[k] && bests[k].score >= b.score)) bests[k] = b;
 export const best = (id, diff) => bests[id + '|' + diff] || null;
 export function saveBest(id, diff, r) { const k = id + '|' + diff; if (!bests[k] || r.score > bests[k].score) { bests[k] = { score: r.score, rank: r.rank, acc: r.accuracy, combo: r.maxCombo, at: Date.now() }; store.set(BESTS, bests); return true; } return false; }
 export const bestRank = id => { let top = null; for (const d of [...LEVELS, 'challenge']) { const b = best(id, d); if (b && (!top || 'SABCD'.indexOf(b.rank) < 'SABCD'.indexOf(top))) top = b.rank; } return top; };
 export const last = () => { const l = store.get('vm2-last', null), s = l && song(l.id); return s ? { song: s, diff: levelsOf(s).includes(l.diff) ? l.diff : levelsOf(s)[0] } : null; };
 export const setLast = (id, diff) => store.set('vm2-last', { id, diff });
 
-// ---------------------------------------------------------------- rankings (season 2: the design's scoring; season 3: notes with rests, build-ups and drops)
+// ---------------------------------------------------------------- rankings (season 2: the design's scoring; season 3: notes with rests, build-ups and drops; the server shows both as one board)
 export const SEASON = 3;
 export async function loadMe() {
   if (!ON_SITE) return R.me();

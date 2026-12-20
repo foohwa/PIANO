@@ -257,7 +257,6 @@ export default {
   "竖屏：赛道拉长，按键垫变大，菜单改成上下排。": "Portrait: longer lanes, bigger pads, menus stacked vertically.",
   "竖屏模式 · 想要更宽的视野可以在设置里换横屏": "Portrait mode · for a wider view, switch to landscape in Settings",
   "第 {{ songRank }}": "#{{ songRank }}",
-  "第 1 季": "Season 1",
   "第一次玩这首歌，要先根据音乐生成音符，通常 10–30 秒。准备好会自动进入选难度，之后再玩秒开。": "First time on this song: we build the notes from the music, usually 10–30 s. It moves on to difficulty when ready, and next time it starts instantly.",
   "第一次玩这首歌，要先根据音乐生成音符，需要几秒钟。": "First time on this song: we build the notes from the music, which takes a few seconds.",
   "给自己起个名字": "Pick a name",
